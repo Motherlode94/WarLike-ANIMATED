@@ -9,7 +9,11 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.02)
+## Ce que fait la version actuelle (WA.01 – WA.03)
+
+Deux ateliers, choisis en haut de la page : **Animation 3D** et **Dessin 2D**.
+
+### Animation 3D
 
 | Étape | Dans l'interface |
 |---|---|
@@ -23,6 +27,19 @@ La version actuelle (WA.01) en pose la première brique, l'animation 3D de perso
 | Exporter | **Exporter le GLB** (le modèle au repos et tous ses clips), ou **Pack WarLike Store** : le GLB et `nom.store.json` |
 
 Entre deux clés, les rotations sont interpolées (slerp) et les positions de façon linéaire.
+
+### Dessin 2D image par image (cartoon, anime)
+
+| Étape | Dans l'interface |
+|---|---|
+| Animation | Formats : HD, Full HD, carré, vertical, 4:3. Images par seconde. **Nouvelle**, **Enregistrer** (`.animated2d.json`), **Ouvrir**, **Image PNG du dessin**. |
+| Dessiner | **Pinceau** (B) sensible à la pression du stylet, **Gomme** (E) qui n'efface que le calque courant, couleur, nuancier, taille, opacité. Traits lissés. |
+| Calques | Ajouter, supprimer, monter, descendre, afficher, verrouiller, opacité. Double-clic pour renommer. |
+| Dessins | **Nouveau dessin**, **Dupliquer**, **Supprimer**, déplacer. **Exposition** : nombre d'images tenues par le dessin (2 = « en deux », comme l'anime). |
+| Pelure d'oignon | Dessins précédents en rouge et suivants en vert, nombre (0 à 5) et opacité réglables (O). |
+| Lire | Lecture à la cadence choisie (Espace), dessin précédent / suivant (← →), bande des dessins avec vignettes. |
+| Garder | Annuler / Rétablir (Ctrl + Z / Ctrl + Y), enregistrement automatique dans le navigateur, retrouvé au rechargement. |
+
 
 ## Compatibilité WarLike Engine et WarLike Store
 
@@ -67,7 +84,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 |---|---|---|
 | **WA.01** ✓ | Éditeur 3D de clips (os, clés, timeline, lecture), export GLB et fiche Store, tests navigateur et CI | Jeux, 3D |
 | **WA.02** ✓ | Courbes d'animation : interpolation par clé (constante, linéaire, Bézier), éditeur de courbes, ease in / out | Tous |
-| WA.03 | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
+| **WA.03** ✓ | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
 | WA.04 | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
 | WA.05 | **Scène et caméra** : plans, séquences, caméra 2D (pan, zoom, parallaxe multiplan) et 3D (focale, mouvements) | Films |
 | WA.06 | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |

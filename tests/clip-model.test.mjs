@@ -80,3 +80,27 @@ test('WA.02 export: non-linear curves are baked per frame, the constant hold is 
  assert.equal(at(.9999),0);assert.equal(at(1),10);assert.ok(d.times.length>=11);
  const p=readProject(JSON.parse(JSON.stringify(projectData({clips:[c]}))));assert.equal(p.clips[0].tracks.B.position[0].i,'constant','kept in the project file');
 });
+
+import {createDrawing,frameCount,drawingAt,startOf,insertDrawing,deleteDrawing,setHold,moveDrawing,makeStroke,addStroke,addLayer,removeLayer,moveLayer,createHistory,commit,undo,redo,readDrawing,DRAW_SCHEMA} from '../public/js/draw-model.js';
+test('WA.03 2D: drawings held for frames (on twos), insert, copy, move, delete', () => {
+ const d=createDrawing({width:640,height:360,fps:24});
+ assert.equal(d.schema,DRAW_SCHEMA);assert.equal(frameCount(d),1);
+ const i=insertDrawing(d,0);setHold(d,0,2);setHold(d,i,2);insertDrawing(d,1,{copy:true});
+ assert.equal(frameCount(d),6,'three drawings on twos');
+ assert.deepEqual([0,1,2,3,4,5].map(f=>drawingAt(d,f).index),[0,0,1,1,2,2]);assert.equal(startOf(d,2),4);
+ const id=d.frames[0].id;assert.equal(moveDrawing(d,0,2),2);assert.equal(d.frames[2].id,id);
+ deleteDrawing(d,2);assert.equal(d.frames.length,2);
+});
+test('WA.03 2D: strokes, layers, lock, undo / redo, file round trip', () => {
+ const d=createDrawing(),h=createHistory(d),base=d.layers[0].id;
+ const s=makeStroke([[10,10,.5],[10.2,10.1,.5],[40,40,1]],{color:'#FF0000',size:8});
+ assert.equal(s.points.length,2,'points under 0.75 px merged');assert.equal(s.color,'#ff0000');
+ addStroke(d,0,base,s);commit(h,d);
+ const top=addLayer(d,'Encrage');top.locked=true;assert.throws(()=>addStroke(d,0,top.id,s),/verrouillé/);top.locked=false;
+ addStroke(d,0,top.id,makeStroke([[1,1],[50,50]],{erase:true}));commit(h,d);
+ assert.equal(moveLayer(d,top.id,-1),true);assert.equal(d.layers[0].id,top.id);
+ const back=undo(h);assert.equal(back.layers.length,1,'undo removes the layer and its stroke');assert.equal(redo(h).layers.length,2);
+ const read=readDrawing(JSON.parse(JSON.stringify(d)));assert.equal(read.frames[0].strokes[top.id][0].erase,true);assert.equal(read.layers.length,2);
+ assert.equal(removeLayer(read,top.id),true);assert.equal(removeLayer(read,read.layers[0].id),false,'at least one layer');
+ assert.throws(()=>readDrawing({schema:'x'}),/invalide/);assert.throws(()=>makeStroke([]),/vide/);
+});

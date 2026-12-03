@@ -92,6 +92,33 @@ try{
  const resumed=await page.evaluate(b=>{const a=globalThis.warlikeAnimated,c=a.clips.find(x=>x.name==='Salut');return c?c.tracks[b]?.rotation?.length:0},bone);
  assert.equal(resumed,2,'the clip « Salut » and its keys come back after a reload');
  report.checks.push('Reload: « Reprendre le travail enregistré » brought back « Salut » and its 2 keys');
+ // 7. WA.03 — 2D frame by frame: draw with the mouse, a new drawing with onion skin, exposure, playback, undo,
+ // the work back after a reload.
+ await page.click('#mode2d');await page.waitForFunction(()=>globalThis.warlikeDraw?.doc);
+ const sheet=await page.locator('#drawWet').boundingBox();
+ const at=(fx,fy)=>({x:sheet.x+sheet.width*fx,y:sheet.y+sheet.height*fy});
+ const line=async(a,b)=>{await page.mouse.move(a.x,a.y);await page.mouse.down();for(let n=1;n<=12;n++)await page.mouse.move(a.x+(b.x-a.x)*n/12,a.y+(b.y-a.y)*n/12);await page.mouse.up()};
+ await page.evaluate(()=>{const d=globalThis.warlikeDraw;d.size=14});
+ await line(at(.2,.5),at(.4,.5));
+ const pixel=(fx,fy)=>page.evaluate(([fx,fy])=>{const c=document.getElementById('drawCanvas'),g=c.getContext('2d');return [...g.getImageData(Math.round(c.width*fx),Math.round(c.height*fy),1,1).data].slice(0,3)},[fx,fy]);
+ const ink=await pixel(.3,.5);assert.ok(ink.every(v=>v<80),'the stroke is drawn: '+ink);
+ await page.click('#drawAdd');
+ const onion=await pixel(.3,.5);assert.ok(onion[0]>onion[1]+40&&onion[0]>150,'the previous drawing shows in red (onion skin): '+onion);
+ await line(at(.5,.3),at(.7,.3));await page.fill('#drawHold','2');await page.dispatchEvent('#drawHold','change');
+ const doc=await page.evaluate(()=>{const d=globalThis.warlikeDraw.doc;return {frames:d.frames.length,total:d.frames.reduce((n,f)=>n+f.hold,0),strokes:d.frames.map(f=>Object.values(f.strokes).flat().length)}});
+ assert.deepEqual(doc,{frames:2,total:3,strokes:[1,1]});
+ await page.screenshot({path:path.join(out,'draw2d.png')});
+ await page.click('#drawPlay');await page.waitForTimeout(250);
+ const seen=new Set();for(let n=0;n<8;n++){seen.add(await page.evaluate(()=>globalThis.warlikeDraw.index));await page.waitForTimeout(40)}
+ await page.click('#drawPlay');assert.ok(seen.size===2,'playback shows both drawings: '+[...seen]);
+ await page.keyboard.press('Control+z');
+ assert.equal(await page.evaluate(()=>globalThis.warlikeDraw.doc.frames[0].hold+globalThis.warlikeDraw.doc.frames[1].hold),2,'Ctrl+Z undid the exposure');
+ await page.keyboard.press('Control+y');
+ await page.reload();await page.waitForSelector('body[data-ready="true"]');await page.click('#mode2d');
+ const back=await page.waitForFunction(()=>{const d=globalThis.warlikeDraw?.doc;return d?{frames:d.frames.length,total:d.frames.reduce((n,f)=>n+f.hold,0)}:null}).then(h=>h.jsonValue());
+ assert.deepEqual(back,{frames:2,total:3},'the 2D work is back after a reload');
+ report.checks.push(`2D: stroke drawn (${ink}), onion skin red (${onion}), 2 drawings / 3 frames (on twos), playback, Ctrl+Z / Ctrl+Y, work back after reload`);
+ await page.click('#mode3d');
  // 6. Phone layout.
  const phone=await browser.newPage({viewport:{width:390,height:844}});await phone.goto(url);await phone.waitForSelector('body[data-ready="true"]');
  assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow on a phone');

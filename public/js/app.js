@@ -212,7 +212,7 @@ view.ondragover=e=>e.preventDefault();
 view.ondrop=async e=>{e.preventDefault();const file=[...e.dataTransfer.files].find(f=>/\.glb$/i.test(f.name));if(file)try{await loadModel(await file.arrayBuffer(),file.name)}catch(err){status('Modèle illisible : '+err.message)}};
 $('sample').onclick=async()=>{try{await loadModel(await (await fetch('./samples/alien.glb')).arrayBuffer(),'alien.glb')}catch(e){status('Exemple indisponible : '+e.message)}};
 $('showSkeleton').onchange=()=>{if(skeletonHelper)skeletonHelper.visible=$('showSkeleton').checked};
-addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;if(e.key===' '){e.preventDefault();$('play').click()}else if(e.key==='k'||e.key==='K')addKey(e.shiftKey);else if(e.key===','||e.key==='ArrowLeft')setTime(app.time-1/(app.clip?.fps||30));else if(e.key==='.'||e.key==='ArrowRight')setTime(app.time+1/(app.clip?.fps||30))});
+addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea')||document.body.classList.contains('mode-2d'))return;if(e.key===' '){e.preventDefault();$('play').click()}else if(e.key==='k'||e.key==='K')addKey(e.shiftKey);else if(e.key===','||e.key==='ArrowLeft')setTime(app.time-1/(app.clip?.fps||30));else if(e.key==='.'||e.key==='ArrowRight')setTime(app.time+1/(app.clip?.fps||30))});
 app.loadModel=loadModel;app.setTime=setTime;app.selectBone=name=>selectBone(app.bones.find(b=>b.name===name)||null);app.addKey=addKey;app.selectClip=i=>selectClip(app.clips[i]);app.applyInterpolation=applyInterpolation;
 // The clips are saved in this browser after each change. Opening a model keeps the previous work aside:
 // « Reprendre le travail enregistré » puts those clips back on the open model.
@@ -221,4 +221,11 @@ let pending=savedWork();
 function syncResume(){const w=pending;$('resume').hidden=!w?.clips.length||!app.model;if(w)$('resume').textContent='Reprendre le travail enregistré ('+w.clips.length+' clip(s)'+(w.model?' · '+w.model:'')+')'}
 $('resume').onclick=()=>{const w=pending;if(!w||!app.model)return;app.clips=w.clips.length?w.clips:[createClip('Nouvelle animation')];pending=null;selectClip(app.clips[0]);renderBones();status('Travail repris : '+app.clips.length+' clip(s)');syncResume()};
 app.resumeAvailable=()=>!$('resume').hidden;
+// ---- Workspaces: 3D animation and 2D drawing (loaded on first use) -------------------------------------------------
+async function setMode(mode){
+ document.body.classList.toggle('mode-3d',mode==='3d');document.body.classList.toggle('mode-2d',mode==='2d');
+ $('mode3d').setAttribute('aria-pressed',String(mode==='3d'));$('mode2d').setAttribute('aria-pressed',String(mode==='2d'));
+ if(mode==='2d'){const {openDraw2d}=await import('./draw2d.js');openDraw2d()}else resize();
+}
+$('mode3d').onclick=()=>setMode('3d');$('mode2d').onclick=()=>setMode('2d');app.setMode=setMode;
 document.body.dataset.ready='true';status('Ouvre un modèle GLB riggé, ou charge l’exemple.');

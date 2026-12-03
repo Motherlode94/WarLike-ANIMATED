@@ -11,19 +11,20 @@
 <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 <script type="module" src="./js/app.js"></script>
 </head>
-<body>
+<body class="mode-3d">
 <header class="bar">
  <strong class="brand"><span class="mark" aria-hidden="true">A</span>WARLIKE <span class="accent">ANIMATED</span></strong>
- <div class="actions" role="toolbar" aria-label="Fichier">
+ <nav class="modes" aria-label="Atelier"><button id="mode3d" type="button" aria-pressed="true">Animation 3D</button><button id="mode2d" type="button" aria-pressed="false">Dessin 2D</button></nav>
+ <div class="actions only-3d" role="toolbar" aria-label="Fichier">
   <label class="button">Ouvrir un GLB<input id="modelOpen" type="file" accept=".glb,model/gltf-binary" hidden></label>
   <button id="sample" type="button">Exemple (Alien, Quaternius CC0)</button>
   <button id="projectSave" type="button">Enregistrer le projet</button>
   <label class="button">Ouvrir un projet<input id="projectOpen" type="file" accept=".json,application/json" hidden></label>
   <button id="resume" type="button" hidden>Reprendre le travail enregistré</button>
  </div>
- <p id="status" class="status" role="status"></p>
+ <p id="status" class="status only-3d" role="status"></p><p id="drawStatus" class="status only-2d" role="status"></p>
 </header>
-<main class="layout">
+<main class="layout only-3d">
  <aside class="panel bones" aria-label="Squelette">
   <h2>Squelette</h2>
   <input id="boneFilter" type="search" placeholder="Filtrer les os…" aria-label="Filtrer les os">
@@ -64,6 +65,41 @@
   <div class="row transport"><button id="play" type="button" aria-pressed="false">▶ Lire</button><label class="check"><input id="loop" type="checkbox" checked> Boucle</label><label class="check" title="Rotation de l'os sélectionné en degrés : X rouge, Y vert, Z bleu"><input id="curveView" type="checkbox"> Courbes</label><span id="timeLabel" class="time"></span>
    <small class="hint">Espace : lire · K : clé · ← → : image · clic : aller à · Alt + glisser une clé : la déplacer</small></div>
   <canvas id="timeline" class="timeline" aria-label="Timeline du clip (clés en losanges)"></canvas>
+ </section>
+</main>
+<main class="draw-layout only-2d" aria-label="Dessin 2D image par image">
+ <aside class="panel draw-tools" aria-label="Outils">
+  <h2>Animation</h2>
+  <div class="row"><label>Format <select id="drawFormat"><option value="1280x720">HD 1280 × 720</option><option value="1920x1080">Full HD 1920 × 1080</option><option value="1080x1080">Carré 1080</option><option value="1080x1920">Vertical 1080 × 1920</option><option value="640x480">4:3 640 × 480</option></select></label></div>
+  <div class="row"><button id="drawNew" type="button">Nouvelle</button><button id="drawSave" type="button">Enregistrer</button><label class="button">Ouvrir<input id="drawOpen" type="file" accept=".json,application/json" hidden></label></div>
+  <button id="drawPng" type="button">Image PNG du dessin</button>
+  <h2>Outil</h2>
+  <div class="row"><button type="button" data-draw-tool="brush" aria-pressed="true" title="B">Pinceau</button><button type="button" data-draw-tool="eraser" aria-pressed="false" title="E">Gomme</button></div>
+  <label>Couleur <input id="drawColor" type="color" value="#1b1b1f"></label>
+  <div id="drawSwatches" class="swatches"></div>
+  <label>Taille <span id="drawSizeLabel">6 px</span><input id="drawSize" type="range" min="1" max="120" value="6"></label>
+  <label>Opacité du trait <input id="drawOpacity" type="range" min="0.05" max="1" step="0.05" value="1"></label>
+  <h2>Pelure d'oignon</h2>
+  <label class="check"><input id="onionOn" type="checkbox" checked> Afficher (O)</label>
+  <div class="row"><label>Avant <input id="onionBefore" type="number" min="0" max="5" value="1"></label><label>Après <input id="onionAfter" type="number" min="0" max="5" value="1"></label></div>
+  <label>Opacité <input id="onionOpacity" type="range" min="0.05" max="0.8" step="0.05" value="0.35"></label>
+  <div class="row"><button id="drawUndo" type="button" title="Ctrl + Z">Annuler</button><button id="drawRedo" type="button" title="Ctrl + Y">Rétablir</button></div>
+ </aside>
+ <section id="drawStage" class="draw-stage" aria-label="Feuille de dessin"><div class="sheet"><canvas id="drawCanvas"></canvas><canvas id="drawWet" class="wet" aria-label="Dessiner ici"></canvas></div></section>
+ <aside class="panel draw-layers" aria-label="Calques">
+  <h2>Calques</h2>
+  <div id="drawLayers" class="layers"></div>
+  <div class="row"><button id="layerAdd" type="button">Ajouter</button><button id="layerDelete" type="button">Supprimer</button><button id="layerUp" type="button" aria-label="Monter le calque">▲</button><button id="layerDown" type="button" aria-label="Descendre le calque">▼</button></div>
+  <h2>Dessin</h2>
+  <label>Exposition (images) <input id="drawHold" type="number" min="1" max="240" value="1" title="1 = une image par dessin, 2 = « en deux »"></label>
+  <div class="row"><button id="drawAdd" type="button">Nouveau dessin</button><button id="drawCopy" type="button">Dupliquer</button><button id="drawDelete" type="button">Supprimer</button></div>
+  <div class="row"><button id="drawLeft" type="button" aria-label="Déplacer le dessin avant">◀ Déplacer</button><button id="drawRight" type="button" aria-label="Déplacer le dessin après">Déplacer ▶</button></div>
+ </aside>
+ <section class="draw-timeline" aria-label="Dessins">
+  <div class="row transport"><button id="drawPrev" type="button" aria-label="Dessin précédent">◀</button><button id="drawPlay" type="button" aria-pressed="false">▶ Lire</button><button id="drawNext" type="button" aria-label="Dessin suivant">▶</button>
+   <label class="inline">Images/s <input id="drawFps" type="number" min="1" max="60" value="24"></label><span id="drawFrameLabel" class="time"></span>
+   <small class="hint">B pinceau · E gomme · O pelure · Espace lire · ← → dessin · Ctrl+Z / Ctrl+Y</small></div>
+  <div id="drawStrip" class="strip"></div>
  </section>
 </main>
 </body>

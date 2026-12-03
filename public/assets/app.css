@@ -25,3 +25,17 @@ label.check{flex-direction:row;align-items:center;gap:6px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 .ease-preview{width:100%;height:auto;background:#10141b;border:1px solid var(--line);border-radius:6px}
 [hidden]{display:none!important}
+.modes{display:flex;gap:4px}.modes button[aria-pressed=true]{background:var(--accent);color:#11150a;border-color:var(--accent);font-weight:600}
+body.mode-3d .only-2d,body.mode-2d .only-3d{display:none!important}
+.draw-layout{display:grid;grid-template-columns:230px 1fr 250px;grid-template-rows:1fr 120px;height:calc(100% - 52px);min-height:520px}
+.draw-tools{grid-row:1 / span 2;border-right:1px solid var(--line)}.draw-layers{grid-row:1 / span 2;grid-column:3;border-left:1px solid var(--line)}
+.draw-stage{display:grid;place-items:center;overflow:auto;background:#1a1f28;min-width:0;min-height:0}
+.sheet{position:relative;box-shadow:0 8px 30px #0008}.sheet canvas{display:block}.sheet .wet{position:absolute;inset:0;cursor:crosshair;touch-action:none}
+.swatches{display:flex;flex-wrap:wrap;gap:4px}.swatch{width:22px;height:22px;padding:0;border-radius:50%;border:2px solid #0006}
+.layers{display:flex;flex-direction:column;gap:3px}.layer{display:grid;grid-template-columns:auto auto 1fr 60px;gap:4px;align-items:center;padding:3px;border-radius:6px}
+.layer[aria-current=true]{background:#263142}.layer button{padding:2px 6px}.layer-name{text-align:left;background:none;border:0}
+.draw-timeline{grid-column:2;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;padding:6px 10px;min-width:0}
+.strip{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}.thumb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:3px;flex:none}
+.thumb canvas{height:44px;width:auto;max-width:100%;border-radius:3px;background:#fff}.thumb[aria-pressed=true]{border-color:var(--accent)}
+label.inline{flex-direction:row;align-items:center;gap:6px}label.inline input{width:64px}
+@media(max-width:900px){.draw-layout{grid-template-columns:1fr;grid-template-rows:auto 55vh auto auto;height:auto}.draw-tools,.draw-layers,.draw-timeline{grid-row:auto;grid-column:auto}}
