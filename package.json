@@ -1,0 +1,21 @@
+{
+  "name": "warlike-animated",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WarLike ANIMATED — création d'animations pour WarLike Engine et le WarLike Store",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "npm run build && node scripts/test-browser.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

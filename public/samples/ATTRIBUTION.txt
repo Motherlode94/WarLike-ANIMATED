@@ -1,0 +1,4 @@
+Ultimate Monsters — Alien (Big)
+Auteur : Quaternius — https://quaternius.com/packs/ultimatemonsters.html
+Licence : CC0-1.0 (domaine public) — https://creativecommons.org/publicdomain/zero/1.0/
+Fichier : alien.glb (copie de WarLike Engine, assets/free/quaternius/ultimate-monsters/big-alien.glb)

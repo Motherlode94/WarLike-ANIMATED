@@ -1,0 +1,29 @@
+name: WarLike ANIMATED CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser test (load, pose, play, export GLB + WarLike Store entry, reload, phone)
+        run: node scripts/test-browser.mjs
+      - name: Upload screenshots and exported files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: warlike-animated-browser
+          path: test-results/
+          if-no-files-found: warn

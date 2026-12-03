@@ -1,0 +1,187 @@
+// WarLike ANIMATED — 3D editor: load a rigged GLB, pose its bones on a timeline, play the clips, export a GLB
+// with its clips and the WarLike Store entry that installs it.
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {TransformControls} from 'three/addons/controls/TransformControls.js';
+import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject} from './clip-model.js';
+import {storeEntry,storeManifest,normalizedSize,STORE_CATEGORIES} from './store-manifest.js';
+
+const $=id=>document.getElementById(id);
+const PROJECT_KEY='warlike.animated.autosave.v1';
+// Everything the page exposes to its tests and tools (no hidden state elsewhere).
+const app=globalThis.warlikeAnimated={model:null,modelName:'',bones:[],rest:new Map(),clips:[],clip:null,bone:null,time:0,playing:false,loop:true,dirty:false,status:''};
+
+// ---- Scene -------------------------------------------------------------------------------------------------------
+const view=$('viewport'),renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));renderer.outputColorSpace=THREE.SRGBColorSpace;view.append(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#10141b');
+const camera=new THREE.PerspectiveCamera(45,1,.01,500);camera.position.set(2.5,2,3.5);
+scene.add(new THREE.HemisphereLight('#dfe8ff','#2a2f3a',1.6));
+const sun=new THREE.DirectionalLight('#ffffff',2.2);sun.position.set(3,6,4);scene.add(sun);
+const grid=new THREE.GridHelper(10,20,'#3b4554','#232a35');scene.add(grid);
+const orbit=new OrbitControls(camera,renderer.domElement);orbit.target.set(0,1,0);orbit.enableDamping=true;
+const gizmo=new TransformControls(camera,renderer.domElement);gizmo.setMode('rotate');gizmo.setSpace('local');gizmo.size=.8;
+scene.add(gizmo.getHelper());
+gizmo.addEventListener('dragging-changed',e=>{orbit.enabled=!e.value;if(!e.value&&$('autoKey').checked&&app.bone)addKey()});
+gizmo.addEventListener('objectChange',()=>{app.dirty=true;showBone()});
+let skeletonHelper=null,mixer=null,action=null;
+const clock=new THREE.Clock();
+function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/Math.max(1,r.height);camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(view);resize();
+renderer.setAnimationLoop(()=>{
+ const dt=clock.getDelta();orbit.update();
+ if(app.playing&&app.clip){app.time+=dt;if(app.time>app.clip.duration){if(app.loop)app.time%=app.clip.duration;else{app.time=app.clip.duration;app.playing=false;syncPlay()}}poseAt(app.time);drawTimeline()}
+ renderer.render(scene,camera);
+});
+const status=text=>{app.status=text;$('status').textContent=text};
+
+// ---- Model --------------------------------------------------------------------------------------------------------
+async function loadModel(source,name){
+ status('Chargement de '+name+'…');
+ if(app.model)pending=projectData({model:app.modelName,clips:app.clips});
+ const gltf=await new GLTFLoader().parseAsync(source,'');
+ if(app.model){scene.remove(app.model);gizmo.detach();if(skeletonHelper)scene.remove(skeletonHelper)}
+ const root=gltf.scene;app.model=root;app.modelName=name;scene.add(root);
+ const bones=[];root.traverse(o=>{if(o.isBone)bones.push(o)});
+ if(!bones.length){status(name+' n’a pas de squelette : choisis un modèle riggé.');}
+ app.bones=bones;app.rest=new Map(bones.map(b=>[b.name,{q:b.quaternion.clone(),p:b.position.clone(),s:b.scale.clone()}]));
+ skeletonHelper=new THREE.SkeletonHelper(root);skeletonHelper.visible=$('showSkeleton').checked;scene.add(skeletonHelper);
+ mixer=new THREE.AnimationMixer(root);
+ // Frame the model.
+ const box=new THREE.Box3().setFromObject(root),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),r=Math.max(size.x,size.y,size.z)||1;
+ orbit.target.copy(center);camera.position.copy(center).add(new THREE.Vector3(r*1.1,r*.6,r*1.6));camera.near=r/500;camera.far=r*100;camera.updateProjectionMatrix();
+ app.clips=gltf.animations.map(a=>clipFromTracks(a.name,a.duration,a.tracks.filter(t=>bones.some(b=>t.name.startsWith(b.name+'.')))));
+ app.clips.forEach((c,i)=>c.name=uniqueClipName(app.clips.slice(0,i),c.name));
+ if(!app.clips.length)app.clips.push(createClip('Nouvelle animation'));
+ selectClip(app.clips[0]);app.bone=null;renderBones();selectBone(bones[0]||null);
+ status(name+' : '+bones.length+' os, '+gltf.animations.length+' clip(s).');syncResume();
+}
+const restPose=()=>{for(const b of app.bones){const r=app.rest.get(b.name);if(r){b.quaternion.copy(r.q);b.position.copy(r.p);b.scale.copy(r.s)}}};
+function threeClip(clip){
+ const tracks=trackDescriptors(clip).filter(t=>app.bones.some(b=>t.name.startsWith(b.name+'.'))).map(t=>t.type==='quaternion'?new THREE.QuaternionKeyframeTrack(t.name,t.times,t.values):new THREE.VectorKeyframeTrack(t.name,t.times,t.values));
+ return new THREE.AnimationClip(clip.name,clip.duration,tracks);
+}
+// The pose of the current clip at a time: rest pose, then the clip's tracks (bones without keys stay at rest).
+function poseAt(time){
+ if(!mixer||!app.clip)return;
+ restPose();mixer.stopAllAction();mixer.uncacheRoot(app.model);
+ action=mixer.clipAction(threeClip(app.clip));action.play();action.time=Math.min(time,app.clip.duration);mixer.update(0);
+ app.dirty=false;showBone();
+}
+
+// ---- Clips --------------------------------------------------------------------------------------------------------
+function selectClip(clip){app.clip=clip;app.time=0;app.playing=false;syncPlay();renderClips();poseAt(0);drawTimeline();save()}
+function renderClips(){
+ const select=$('clipSelect');select.replaceChildren(...app.clips.map((c,i)=>new Option(c.name,String(i))));select.value=String(app.clips.indexOf(app.clip));
+ $('clipName').value=app.clip?.name||'';$('clipDuration').value=String(app.clip?.duration??1);$('clipFps').value=String(app.clip?.fps??30);
+ $('clipCount').textContent=app.clips.length+' clip(s)';
+}
+$('clipSelect').onchange=()=>selectClip(app.clips[Number($('clipSelect').value)]);
+$('clipNew').onclick=()=>{const c=createClip(uniqueClipName(app.clips,'Nouvelle animation'));app.clips.push(c);selectClip(c)};
+$('clipDuplicate').onclick=()=>{if(!app.clip)return;const c=structuredClone(app.clip);c.name=uniqueClipName(app.clips,app.clip.name+' copie');app.clips.push(c);selectClip(c)};
+$('clipDelete').onclick=()=>{if(!app.clip||!confirm('Supprimer le clip « '+app.clip.name+' » ?'))return;app.clips.splice(app.clips.indexOf(app.clip),1);if(!app.clips.length)app.clips.push(createClip('Nouvelle animation'));selectClip(app.clips[0])};
+$('clipName').onchange=()=>{if(!app.clip)return;app.clip.name=uniqueClipName(app.clips.filter(c=>c!==app.clip),$('clipName').value);renderClips();save()};
+$('clipDuration').onchange=()=>{if(!app.clip)return;setDuration(app.clip,Number($('clipDuration').value));app.time=Math.min(app.time,app.clip.duration);renderClips();poseAt(app.time);drawTimeline();save()};
+$('clipFps').onchange=()=>{if(!app.clip)return;app.clip.fps=Math.max(1,Math.min(120,Math.round(Number($('clipFps').value)||30)));renderClips();drawTimeline();save()};
+
+// ---- Bones --------------------------------------------------------------------------------------------------------
+function renderBones(){
+ const list=$('boneList'),filter=$('boneFilter').value.trim().toLowerCase();list.replaceChildren();
+ const depth=b=>{let d=0,p=b.parent;while(p&&p.isBone){d++;p=p.parent}return d};
+ for(const b of app.bones){if(filter&&!b.name.toLowerCase().includes(filter))continue;
+  const row=document.createElement('button');row.type='button';row.className='bone';row.textContent=b.name;row.style.paddingLeft=(8+depth(b)*12)+'px';row.dataset.bone=b.name;
+  row.setAttribute('aria-pressed',String(b===app.bone));if(app.clip?.tracks[b.name])row.classList.add('keyed');row.onclick=()=>selectBone(b);list.append(row)}
+}
+$('boneFilter').oninput=renderBones;
+function selectBone(bone){app.bone=bone;if(bone)gizmo.attach(bone);else gizmo.detach();renderBones();showBone();drawTimeline()}
+const DEG=180/Math.PI;
+function showBone(){
+ const b=app.bone;$('boneName').textContent=b?b.name:'Aucun os';
+ const e=b?new THREE.Euler().setFromQuaternion(b.quaternion,'XYZ'):null;
+ for(const [i,axis] of ['x','y','z'].entries()){const input=$('rot'+axis.toUpperCase());input.disabled=!b;if(document.activeElement!==input)input.value=e?(e[axis]*DEG).toFixed(1):''}
+ $('modified').hidden=!app.dirty;
+}
+for(const axis of ['X','Y','Z'])$('rot'+axis).onchange=()=>{const b=app.bone;if(!b)return;const e=new THREE.Euler(...['X','Y','Z'].map(a=>Number($('rot'+a).value)/DEG),'XYZ');b.quaternion.setFromEuler(e);app.dirty=true;showBone();if($('autoKey').checked)addKey()};
+
+// ---- Keys and timeline --------------------------------------------------------------------------------------------
+function addKey(all=false){
+ if(!app.clip)return;const bones=all?app.bones:app.bone?[app.bone]:[];
+ for(const b of bones){setKey(app.clip,b.name,'rotation',app.time,b.quaternion.toArray());if(b===app.bones[0]||$('keyPosition').checked)setKey(app.clip,b.name,'position',app.time,b.position.toArray())}
+ status(bones.length+' os enregistré(s) à '+app.time.toFixed(2)+' s');renderBones();poseAt(app.time);drawTimeline();save();
+}
+$('keyBone').onclick=()=>addKey(false);$('keyAll').onclick=()=>addKey(true);
+$('keyDelete').onclick=()=>{if(!app.clip||!app.bone)return;const n=removeKey(app.clip,app.bone.name,snapped(app.time));status(n?'Clé supprimée':'Aucune clé à cet instant');renderBones();poseAt(app.time);drawTimeline();save()};
+$('keyPrev').onclick=()=>jumpKey(-1);$('keyNext').onclick=()=>jumpKey(1);
+function jumpKey(dir){const times=keyTimes(app.clip,app.bone?.name||null);const t=dir<0?[...times].reverse().find(x=>x<app.time-1e-4):times.find(x=>x>app.time+1e-4);if(t!==undefined)setTime(t)}
+const snapped=t=>app.clip?Math.round(t*app.clip.fps)/app.clip.fps:t;
+function setTime(t){app.time=Math.max(0,Math.min(app.clip?.duration||0,t));poseAt(app.time);drawTimeline()}
+function syncPlay(){$('play').textContent=app.playing?'❚❚ Pause':'▶ Lire';$('play').setAttribute('aria-pressed',String(app.playing))}
+$('play').onclick=()=>{if(!app.clip)return;app.playing=!app.playing;if(app.playing&&app.time>=app.clip.duration)app.time=0;syncPlay()};
+$('loop').onchange=()=>{app.loop=$('loop').checked};
+const timeline=$('timeline');let drag=null;
+const timeAt=e=>{const r=timeline.getBoundingClientRect();return snapped((e.clientX-r.left-12)/(r.width-24)*(app.clip?.duration||1))};
+timeline.onpointerdown=e=>{if(!app.clip)return;timeline.setPointerCapture(e.pointerId);const t=timeAt(e),key=keyTimes(app.clip,app.bone?.name||null).find(k=>Math.abs(k-t)<app.clip.duration/80);
+ drag={key:e.altKey&&key!==undefined?key:null};app.playing=false;syncPlay();setTime(key!==undefined&&!e.altKey?key:t)};
+timeline.onpointermove=e=>{if(!drag)return;const t=timeAt(e);if(drag.key!==null){moveKeys(app.clip,drag.key,t,app.bone?.name||null);drag.key=snapped(t);setTime(t)}else setTime(t)};
+timeline.onpointerup=()=>{if(drag?.key!==null)save();drag=null};
+function drawTimeline(){
+ const c=timeline,g=c.getContext('2d'),w=c.width=c.clientWidth*devicePixelRatio,h=c.height=c.clientHeight*devicePixelRatio,k=devicePixelRatio,pad=12*k;
+ g.fillStyle='#141922';g.fillRect(0,0,w,h);if(!app.clip)return;
+ const x=t=>pad+t/app.clip.duration*(w-2*pad),frames=Math.round(app.clip.duration*app.clip.fps);
+ g.strokeStyle='#2b3341';g.lineWidth=1;for(let f=0;f<=frames;f++){const xx=x(f/app.clip.fps);g.beginPath();g.moveTo(xx,h*(f%app.clip.fps===0?.15:.55));g.lineTo(xx,h);g.stroke()}
+ g.fillStyle='#8a96a8';g.font=10*k+'px system-ui';for(let s=0;s<=app.clip.duration+1e-6;s+=Math.max(.5,Math.ceil(app.clip.duration/10*2)/2))g.fillText(s.toFixed(1)+' s',x(s)+3*k,11*k);
+ for(const t of keyTimes(app.clip))drawKey(g,x(t),h*.68,4*k,'#566275');
+ if(app.bone)for(const t of keyTimes(app.clip,app.bone.name))drawKey(g,x(t),h*.68,6*k,'#ffcf4a');
+ g.strokeStyle='#5be3a0';g.lineWidth=2*k;g.beginPath();g.moveTo(x(app.time),0);g.lineTo(x(app.time),h);g.stroke();
+ $('timeLabel').textContent=app.time.toFixed(2)+' / '+app.clip.duration.toFixed(2)+' s · image '+Math.round(app.time*app.clip.fps);
+}
+function drawKey(g,x,y,r,color){g.fillStyle=color;g.beginPath();g.moveTo(x,y-r);g.lineTo(x+r,y);g.lineTo(x,y+r);g.lineTo(x-r,y);g.closePath();g.fill()}
+new ResizeObserver(drawTimeline).observe(timeline);
+
+// ---- Saving the work (autosave in the browser, project file) ------------------------------------------------------
+function save(){try{localStorage.setItem(PROJECT_KEY,JSON.stringify(projectData({model:app.modelName,clips:app.clips})))}catch{}}
+const download=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$('projectSave').onclick=()=>download(new Blob([JSON.stringify(projectData({model:app.modelName,clips:app.clips}),null,1)],{type:'application/json'}),fileBase()+'.animated.json');
+$('projectOpen').onchange=async()=>{const file=$('projectOpen').files[0];if(!file)return;try{const p=readProject(JSON.parse(await file.text()));app.clips=p.clips.length?p.clips:[createClip('Nouvelle animation')];selectClip(app.clips[0]);renderBones();status('Projet ouvert : '+app.clips.length+' clip(s)'+(p.model&&p.model!==app.modelName?' (créé pour '+p.model+')':''))}catch(e){status(e.message)}finally{$('projectOpen').value=''}};
+const fileBase=()=>(app.modelName||'animation').replace(/\.glb$/i,'').replace(/[^\p{L}\p{N}_-]+/gu,'-');
+
+// ---- Export: GLB with every clip, and its WarLike Store entry ----------------------------------------------------
+/** The GLB of the model at rest pose with all clips. Exposed for the tests. */
+async function exportGlb(){
+ if(!app.model)throw Error('Ouvre d’abord un modèle.');
+ const time=app.time;mixer.stopAllAction();restPose();app.model.updateMatrixWorld(true);
+ try{return await new GLTFExporter().parseAsync(app.model,{binary:true,animations:app.clips.map(threeClip),onlyVisible:false})}
+ finally{poseAt(time)}
+}
+async function sha256(buffer){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))].map(b=>b.toString(16).padStart(2,'0')).join('')}
+async function exportForStore(){
+ const glb=await exportGlb(),fileName=fileBase()+'.glb';
+ restPose();const box=new THREE.Box3().setFromObject(app.model),size=box.getSize(new THREE.Vector3());poseAt(app.time);
+ let triangles=0;app.model.traverse(o=>{if(o.isMesh)triangles+=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3});
+ const entry=storeEntry({name:$('storeName').value||fileBase(),fileName,bytes:glb.byteLength,sha256:await sha256(glb),clips:app.clips.map(c=>c.name),
+  normalizedSize:normalizedSize([size.x,size.y,size.z]),triangles:Math.round(triangles),author:$('storeAuthor').value,license:$('storeLicense').value,category:$('storeCategory').value});
+ return {glb,fileName,entry};
+}
+app.exportGlb=exportGlb;app.exportForStore=exportForStore;
+$('exportGlb').onclick=async()=>{try{const glb=await exportGlb();download(new Blob([glb],{type:'model/gltf-binary'}),fileBase()+'.glb');status('GLB exporté : '+app.clips.length+' clip(s)')}catch(e){status('Export impossible : '+e.message)}};
+$('exportStore').onclick=async()=>{try{const {glb,fileName,entry}=await exportForStore();download(new Blob([glb],{type:'model/gltf-binary'}),fileName);download(new Blob([storeManifest([entry])],{type:'application/json'}),fileName.replace(/\.glb$/,'')+'.store.json');status('Pack Store : '+fileName+' + '+fileName.replace(/\.glb$/,'')+'.store.json')}catch(e){status('Export impossible : '+e.message)}};
+$('storeCategory').replaceChildren(...STORE_CATEGORIES.map(c=>new Option(c,c)));$('storeCategory').value='Characters';
+
+// ---- Opening models -------------------------------------------------------------------------------------------------
+$('modelOpen').onchange=async()=>{const file=$('modelOpen').files[0];if(!file)return;try{await loadModel(await file.arrayBuffer(),file.name)}catch(e){status('Modèle illisible : '+e.message)}finally{$('modelOpen').value=''}};
+view.ondragover=e=>e.preventDefault();
+view.ondrop=async e=>{e.preventDefault();const file=[...e.dataTransfer.files].find(f=>/\.glb$/i.test(f.name));if(file)try{await loadModel(await file.arrayBuffer(),file.name)}catch(err){status('Modèle illisible : '+err.message)}};
+$('sample').onclick=async()=>{try{await loadModel(await (await fetch('./samples/alien.glb')).arrayBuffer(),'alien.glb')}catch(e){status('Exemple indisponible : '+e.message)}};
+$('showSkeleton').onchange=()=>{if(skeletonHelper)skeletonHelper.visible=$('showSkeleton').checked};
+addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;if(e.key===' '){e.preventDefault();$('play').click()}else if(e.key==='k'||e.key==='K')addKey(e.shiftKey);else if(e.key===','||e.key==='ArrowLeft')setTime(app.time-1/(app.clip?.fps||30));else if(e.key==='.'||e.key==='ArrowRight')setTime(app.time+1/(app.clip?.fps||30))});
+app.loadModel=loadModel;app.setTime=setTime;app.selectBone=name=>selectBone(app.bones.find(b=>b.name===name)||null);app.addKey=addKey;app.selectClip=i=>selectClip(app.clips[i]);
+// The clips are saved in this browser after each change. Opening a model keeps the previous work aside:
+// « Reprendre le travail enregistré » puts those clips back on the open model.
+function savedWork(){try{return readProject(JSON.parse(localStorage.getItem(PROJECT_KEY)||'null'))}catch{return null}}
+let pending=savedWork();
+function syncResume(){const w=pending;$('resume').hidden=!w?.clips.length||!app.model;if(w)$('resume').textContent='Reprendre le travail enregistré ('+w.clips.length+' clip(s)'+(w.model?' · '+w.model:'')+')'}
+$('resume').onclick=()=>{const w=pending;if(!w||!app.model)return;app.clips=w.clips.length?w.clips:[createClip('Nouvelle animation')];pending=null;selectClip(app.clips[0]);renderBones();status('Travail repris : '+app.clips.length+' clip(s)');syncResume()};
+app.resumeAvailable=()=>!$('resume').hidden;
+document.body.dataset.ready='true';status('Ouvre un modèle GLB riggé, ou charge l’exemple.');

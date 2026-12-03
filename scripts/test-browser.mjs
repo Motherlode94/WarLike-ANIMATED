@@ -1,0 +1,94 @@
+// WarLike ANIMATED in a real browser (Chromium), served with the production headers of dist/_headers (CSP):
+//  load the example character · create a clip · pose a bone at 0 s and 1 s · the pose in between is interpolated ·
+//  play · export the GLB and its WarLike Store entry · the exported GLB loads again with every clip · the project
+//  file round-trips · the layout fits a phone · no page error and no CSP violation.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import path from 'node:path';
+import {chromium} from 'playwright';
+
+const root=path.resolve(import.meta.dirname,'..'),dist=path.join(root,'dist'),out=path.join(root,'test-results');
+await mkdir(out,{recursive:true});
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.glb':'model/gltf-binary','.svg':'image/svg+xml'};
+const headers=Object.fromEntries((await readFile(path.join(dist,'_headers'),'utf8')).split('\n').filter(l=>/^\s+\S+:/.test(l)).map(l=>{const i=l.indexOf(':');return [l.slice(0,i).trim(),l.slice(i+1).trim()]}));
+const server=createServer(async(req,res)=>{
+ let file=path.join(dist,decodeURIComponent(new URL(req.url,'http://x').pathname));if(!file.startsWith(dist)){res.writeHead(403).end();return}if(file.endsWith('/'))file+='index.html';
+ try{const body=await readFile(file);res.writeHead(200,{...headers,'Content-Type':types[path.extname(file)]||'application/octet-stream'});res.end(body)}catch{res.writeHead(404).end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const url='http://127.0.0.1:'+server.address().port+'/';
+const report={result:'FAIL',checks:[],errors:[]};
+let browser;
+try{
+ browser=await chromium.launch({headless:true,...(process.env.WARLIKE_CHROMIUM?{executablePath:process.env.WARLIKE_CHROMIUM}:{}),args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ const page=await browser.newPage({viewport:{width:1440,height:900}});
+ page.on('pageerror',e=>report.errors.push('page: '+e.message));
+ page.on('console',m=>{if(m.type()==='error'||/Content Security Policy/i.test(m.text()))report.errors.push('console: '+m.text().slice(0,300))});
+ await page.goto(url);await page.waitForSelector('body[data-ready="true"]');
+ // 1. The example character.
+ await page.click('#sample');
+ const loaded=await page.waitForFunction(()=>{const a=globalThis.warlikeAnimated;return a.bones.length>5&&a.clips.length?{bones:a.bones.length,clips:a.clips.map(c=>c.name)}:null},null,{timeout:30000}).then(h=>h.jsonValue());
+ report.checks.push(`Example loaded: ${loaded.bones} bones, ${loaded.clips.length} clips (${loaded.clips.slice(0,4).join(', ')}…)`);
+ // 2. A new clip; one bone posed at 0 s and 1 s, through the panel like a user.
+ await page.click('#clipNew');
+ await page.fill('#clipName','Salut');await page.dispatchEvent('#clipName','change');
+ const bone=await page.evaluate(()=>{const a=globalThis.warlikeAnimated;return (a.bones.find(b=>/upperarm|arm/i.test(b.name))||a.bones[Math.min(5,a.bones.length-1)]).name});
+ await page.click(`#boneList [data-bone="${bone}"]`);
+ await page.fill('#rotZ','40');await page.dispatchEvent('#rotZ','change');await page.click('#keyBone');
+ await page.evaluate(()=>globalThis.warlikeAnimated.setTime(1));
+ await page.fill('#rotZ','-40');await page.dispatchEvent('#rotZ','change');await page.click('#keyBone');
+ const keys=await page.evaluate(b=>globalThis.warlikeAnimated.clip.tracks[b].rotation.map(k=>k.t),bone);
+ assert.deepEqual(keys,[0,1],'two keys on '+bone);
+ const z=t=>page.evaluate(([b,t])=>{const a=globalThis.warlikeAnimated;a.setTime(t);const bn=a.bones.find(x=>x.name===b);const q=bn.quaternion;const s=Math.hypot(q.x,q.y,q.z);return Math.round(2*Math.atan2(q.z,q.w)*180/Math.PI)},[bone,t]);
+ const [z0,z5,z1]=[await z(0),await z(.5),await z(1)];
+ assert.ok(Math.abs(z5)<Math.abs(z0)&&Math.abs(z5)<Math.abs(z1)&&Math.sign(z0)!==Math.sign(z1),`interpolated: ${z0}° → ${z5}° → ${z1}°`);
+ report.checks.push(`Clip « Salut »: ${bone} keyed at 0 s and 1 s; the pose goes ${z0}° → ${z5}° → ${z1}°`);
+ // 3. Play.
+ await page.evaluate(()=>globalThis.warlikeAnimated.setTime(0));await page.click('#play');await page.waitForTimeout(400);
+ const playing=await page.evaluate(()=>({playing:globalThis.warlikeAnimated.playing,time:globalThis.warlikeAnimated.time}));
+ await page.click('#play');
+ assert.ok(playing.playing&&playing.time>0.1,'plays: '+JSON.stringify(playing));
+ report.checks.push('Play: the clip runs ('+playing.time.toFixed(2)+' s after 0.4 s)');
+ await page.screenshot({path:path.join(out,'editor.png')});
+ // 4. Export for the Store, then load the exported GLB again.
+ await page.fill('#storeName','Alien qui salue');await page.fill('#storeAuthor','Test WarLike');
+ const exported=await page.evaluate(async()=>{
+  const a=globalThis.warlikeAnimated,{glb,entry}=await a.exportForStore();
+  const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');const gltf=await new GLTFLoader().parseAsync(glb,'');
+  const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',glb))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const salut=gltf.animations.find(c=>c.name==='Salut');
+  return {bytes:glb.byteLength,entry,clips:gltf.animations.map(c=>c.name),salutTracks:salut?.tracks.map(t=>t.name)||[],digest,bones:(()=>{let n=0;gltf.scene.traverse(o=>{if(o.isBone)n++});return n})()};
+ });
+ assert.deepEqual(exported.clips,loaded.clips.concat('Salut'),'every clip exported');
+ assert.ok(exported.salutTracks.includes(bone+'.quaternion'),'the new clip carries its track: '+exported.salutTracks);
+ assert.equal(exported.bones,loaded.bones);assert.equal(exported.entry.sha256,exported.digest);assert.equal(exported.entry.bytes,exported.bytes);
+ assert.deepEqual(exported.entry.animationClips,exported.clips);assert.equal(exported.entry.shape,'glb');assert.equal(exported.entry.name,'Alien qui salue');
+ await writeFile(path.join(out,'exported.glb'),Buffer.from(await page.evaluate(async()=>[...new Uint8Array((await globalThis.warlikeAnimated.exportGlb()))].join(',')).then(s=>Uint8Array.from(s.split(',').map(Number)))));
+ await writeFile(path.join(out,'exported.store.json'),JSON.stringify([exported.entry],null,1));
+ report.checks.push(`Export: GLB ${Math.round(exported.bytes/1024)} KB reloaded with ${exported.clips.length} clips and ${exported.bones} bones; Store entry « ${exported.entry.name} » (sha256 checked)`);
+ // 5. Project file round trip.
+ const project=await page.evaluate(async()=>{const {projectData,readProject}=await import('./js/clip-model.js');const a=globalThis.warlikeAnimated;const p=readProject(JSON.parse(JSON.stringify(projectData({model:a.modelName,clips:a.clips}))));
+  // Same clips, keys and values (to 1e-6: quaternions are normalised again on reading).
+  const diff=[];a.clips.forEach((c,i)=>{const d=p.clips[i];if(!d||d.name!==c.name||d.duration!==c.duration||d.fps!==c.fps){diff.push('clip '+c.name);return}
+   for(const [bone,track] of Object.entries(c.tracks))for(const [prop,keys] of Object.entries(track)){const other=d.tracks[bone]?.[prop]||[];if(other.length!==keys.length){diff.push(c.name+'/'+bone+'.'+prop+' '+keys.length+'≠'+other.length);continue}
+    keys.forEach((k,j)=>{if(Math.abs(k.t-other[j].t)>1e-9||k.v.some((v,n)=>Math.abs(v-other[j].v[n])>1e-6))diff.push(c.name+'/'+bone+'.'+prop+'@'+k.t)})}});
+  return diff.slice(0,5)});
+ assert.deepEqual(project,[],'project file round trip');report.checks.push('Project file: saved and read back identically');
+ // 6. The work survives a page reload: « Reprendre le travail enregistré » after opening the model again.
+ await page.reload();await page.waitForSelector('body[data-ready="true"]');await page.click('#sample');
+ await page.waitForFunction(()=>globalThis.warlikeAnimated.bones.length>5&&globalThis.warlikeAnimated.resumeAvailable());
+ await page.click('#resume');
+ const resumed=await page.evaluate(b=>{const a=globalThis.warlikeAnimated,c=a.clips.find(x=>x.name==='Salut');return c?c.tracks[b]?.rotation?.length:0},bone);
+ assert.equal(resumed,2,'the clip « Salut » and its keys come back after a reload');
+ report.checks.push('Reload: « Reprendre le travail enregistré » brought back « Salut » and its 2 keys');
+ // 6. Phone layout.
+ const phone=await browser.newPage({viewport:{width:390,height:844}});await phone.goto(url);await phone.waitForSelector('body[data-ready="true"]');
+ assert.equal(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'no horizontal overflow on a phone');
+ await phone.screenshot({path:path.join(out,'phone.png'),fullPage:true});report.checks.push('Phone (390 px): no horizontal overflow');
+ assert.deepEqual(report.errors,[],'no page error, no CSP violation');
+ report.result='PASS';
+}catch(error){report.errors.push(String(error?.stack||error))}
+finally{await browser?.close();server.close();await writeFile(path.join(out,'report.json'),JSON.stringify(report,null,2))}
+console.log(JSON.stringify(report,null,2));
+if(report.result!=='PASS')process.exitCode=1;

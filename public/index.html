@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="WarLike ANIMATED : créer et modifier les animations de personnages 3D pour WarLike Engine et le WarLike Store.">
+<meta name="theme-color" content="#0b0d12">
+<title>WarLike ANIMATED — Studio d'animation</title>
+<link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./assets/app.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
+<script type="module" src="./js/app.js"></script>
+</head>
+<body>
+<header class="bar">
+ <strong class="brand"><span class="mark" aria-hidden="true">A</span>WARLIKE <span class="accent">ANIMATED</span></strong>
+ <div class="actions" role="toolbar" aria-label="Fichier">
+  <label class="button">Ouvrir un GLB<input id="modelOpen" type="file" accept=".glb,model/gltf-binary" hidden></label>
+  <button id="sample" type="button">Exemple (Alien, Quaternius CC0)</button>
+  <button id="projectSave" type="button">Enregistrer le projet</button>
+  <label class="button">Ouvrir un projet<input id="projectOpen" type="file" accept=".json,application/json" hidden></label>
+  <button id="resume" type="button" hidden>Reprendre le travail enregistré</button>
+ </div>
+ <p id="status" class="status" role="status"></p>
+</header>
+<main class="layout">
+ <aside class="panel bones" aria-label="Squelette">
+  <h2>Squelette</h2>
+  <input id="boneFilter" type="search" placeholder="Filtrer les os…" aria-label="Filtrer les os">
+  <label class="check"><input id="showSkeleton" type="checkbox" checked> Afficher le squelette</label>
+  <div id="boneList" class="bone-list"></div>
+ </aside>
+ <section id="viewport" class="viewport" aria-label="Vue 3D (glisser un fichier .glb ici)"></section>
+ <aside class="panel side" aria-label="Clips et clés">
+  <h2>Clip <small id="clipCount"></small></h2>
+  <select id="clipSelect" aria-label="Clip"></select>
+  <div class="row"><button id="clipNew" type="button">Nouveau</button><button id="clipDuplicate" type="button">Dupliquer</button><button id="clipDelete" type="button">Supprimer</button></div>
+  <label>Nom <input id="clipName" type="text" maxlength="64"></label>
+  <div class="row"><label>Durée (s) <input id="clipDuration" type="number" min="0.05" max="600" step="0.05"></label><label>Images/s <input id="clipFps" type="number" min="1" max="120" step="1"></label></div>
+  <h2>Os sélectionné</h2>
+  <p id="boneName" class="bone-name"></p>
+  <div class="row rot"><label>X° <input id="rotX" type="number" step="1"></label><label>Y° <input id="rotY" type="number" step="1"></label><label>Z° <input id="rotZ" type="number" step="1"></label></div>
+  <p id="modified" class="modified" hidden>Pose modifiée, pas encore enregistrée en clé.</p>
+  <div class="row"><button id="keyBone" type="button" title="K">Clé sur l'os</button><button id="keyAll" type="button" title="Maj + K">Clé sur tous les os</button></div>
+  <div class="row"><button id="keyPrev" type="button" aria-label="Clé précédente">◀ Clé</button><button id="keyNext" type="button" aria-label="Clé suivante">Clé ▶</button><button id="keyDelete" type="button">Supprimer la clé</button></div>
+  <label class="check"><input id="autoKey" type="checkbox"> Clé automatique en tournant un os</label>
+  <label class="check"><input id="keyPosition" type="checkbox"> Enregistrer aussi la position (la racine l'est toujours)</label>
+  <h2>WarLike Store</h2>
+  <label>Nom <input id="storeName" type="text" maxlength="80" placeholder="Nom dans le Store"></label>
+  <label>Auteur <input id="storeAuthor" type="text" maxlength="80"></label>
+  <label>Licence <input id="storeLicense" type="text" maxlength="80" value="CC0-1.0"></label>
+  <label>Catégorie <select id="storeCategory"></select></label>
+  <div class="row"><button id="exportGlb" type="button">Exporter le GLB</button><button id="exportStore" type="button" class="primary">Pack WarLike Store</button></div>
+ </aside>
+ <section class="timeline-panel" aria-label="Timeline">
+  <div class="row transport"><button id="play" type="button" aria-pressed="false">▶ Lire</button><label class="check"><input id="loop" type="checkbox" checked> Boucle</label><span id="timeLabel" class="time"></span>
+   <small class="hint">Espace : lire · K : clé · ← → : image · clic : aller à · Alt + glisser une clé : la déplacer</small></div>
+  <canvas id="timeline" class="timeline" aria-label="Timeline du clip (clés en losanges)"></canvas>
+ </section>
+</main>
+</body>
+</html>
