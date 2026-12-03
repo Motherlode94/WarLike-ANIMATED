@@ -1,0 +1,177 @@
+// WarLike ANIMATED — 2D cut-out workspace (WA.04): a puppet made of parts that turn around their pivots, keys on
+// frames, playback, and a mouth that speaks (lipsync from text, from a sound, or by hand).
+import {createCutout,addPart,partById,removePart,setParent,isDescendant,editProp,keyPart,removeKeys,keyFrames,setInterpolation,interpolationAt,setFrames,movePivot,
+ poseOf,worldMatrices,invert,apply,hitTest,mouthAt,setMouth,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,readCutout,MOUTHS} from './cutout-model.js';
+import {renderCutout,drawMouth} from './cutout-render.js';
+import {createHistory,commit,undo,redo} from './draw-model.js';
+
+const $=id=>document.getElementById(id);
+const KEY='warlike.animated.cutout.autosave.v1';
+const cut=globalThis.warlikeCutout={doc:null,frame:0,selected:null,tool:'rotate',autoKey:true,playing:false,zoom:1,history:null};
+const stage=$('cutStage'),canvas=$('cutCanvas');
+const status=text=>{$('cutStatus').textContent=text};
+const active=()=>document.body.classList.contains('mode-cut');
+
+function load(doc){cut.doc=doc;cut.frame=0;cut.selected=doc.parts.find(p=>p.kind!=='mouth')?.id||null;cut.history=createHistory(doc);fit();refresh()}
+function saved(){try{return readCutout(JSON.parse(localStorage.getItem(KEY)||'null'))}catch{return null}}
+function change(label){if(commit(cut.history,cut.doc)){try{localStorage.setItem(KEY,cut.history.current)}catch{status('Enregistrement automatique impossible (stockage du navigateur plein).');return refresh()}}if(label)status(label);refresh()}
+
+// ---- View ---------------------------------------------------------------------------------------------------------
+function fit(){const r=stage.getBoundingClientRect();cut.zoom=Math.max(.05,Math.min(4,Math.min((r.width-24)/cut.doc.width,(r.height-24)/cut.doc.height)||1));
+ canvas.style.width=cut.doc.width*cut.zoom+'px';canvas.style.height=cut.doc.height*cut.zoom+'px'}
+function draw(){renderCutout(canvas,cut.doc,{frame:cut.frame,scale:Math.min(2,cut.zoom*devicePixelRatio),selected:cut.playing?null:cut.selected,onload:draw})}
+function refresh(){draw();renderParts();renderInspector();renderMouths();drawTimeline();
+ $('cutFrameLabel').textContent='Image '+(cut.frame+1)+' / '+cut.doc.frames+' · '+(cut.frame/cut.doc.fps).toFixed(2)+' s';
+ $('cutFps').value=String(cut.doc.fps);$('cutFrames').value=String(cut.doc.frames);$('cutUndo').disabled=!cut.history.past.length;$('cutRedo').disabled=!cut.history.future.length}
+new ResizeObserver(()=>{if(cut.doc&&active()){fit();draw();drawTimeline()}}).observe(stage);
+function go(frame){cut.frame=Math.max(0,Math.min(cut.doc.frames-1,Math.round(frame)));refresh()}
+
+// ---- Parts list ------------------------------------------------------------------------------------------------------
+const depth=p=>{let n=0,q=p;while(q?.parent&&n<50){q=partById(cut.doc,q.parent);n++}return n};
+function ordered(){const out=[],walk=parent=>{for(const p of cut.doc.parts.filter(p=>p.parent===parent)){out.push(p);walk(p.id)}};walk(null);return out}
+function renderParts(){
+ const list=$('cutParts');list.replaceChildren();
+ for(const p of ordered()){const b=document.createElement('button');b.type='button';b.setAttribute('role','option');b.setAttribute('aria-selected',String(p.id===cut.selected));
+  b.style.paddingLeft=6+depth(p)*14+'px';b.textContent=({rect:'▭ ',ellipse:'◯ ',image:'🖼 ',mouth:'👄 '}[p.kind])+p.name+(keyFrames(cut.doc,p.id).length?' ◆':'');
+  b.onclick=()=>select(p.id);list.append(b)}
+}
+function select(id){cut.selected=id;refresh()}
+function add(options,label){
+ const parent=cut.selected&&options.kind!=='mouth'?null:cut.selected;
+ const at=parent?{x:0,y:0}:{x:cut.doc.width/2,y:cut.doc.height/2};
+ const part=addPart(cut.doc,{...at,parent,z:Math.max(0,...cut.doc.parts.map(p=>p.z))+1,...options});cut.selected=part.id;change(label)}
+$('cutAddRect').onclick=()=>add({kind:'rect',w:120,h:160,color:'#3b82f6'},'Rectangle ajouté');
+$('cutAddEllipse').onclick=()=>add({kind:'ellipse',w:140,h:140,color:'#f6c89f'},'Ellipse ajoutée');
+$('cutAddMouth').onclick=()=>add({kind:'mouth',name:'Bouche',w:60,h:40,color:'#7a1f2b'},'Bouche ajoutée (attachée à la pièce choisie)');
+const readImage=file=>new Promise((resolve,reject)=>{if(file.size>4e6){reject(Error('Image trop lourde (4 Mo au plus).'));return}
+ const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>resolve({src:r.result,w:img.naturalWidth||100,h:img.naturalHeight||100});img.onerror=()=>reject(Error('Image illisible.'));img.src=r.result};r.onerror=()=>reject(Error('Image illisible.'));r.readAsDataURL(file)});
+$('cutAddImage').onchange=async()=>{const file=$('cutAddImage').files[0];if(!file)return;
+ try{const {src,w,h}=await readImage(file),k=Math.min(1,cut.doc.height*.6/h);add({kind:'image',image:src,name:file.name.replace(/\.[^.]+$/,'').slice(0,48),w:w*k,h:h*k},'Image ajoutée : '+file.name)}catch(e){status(e.message)}finally{$('cutAddImage').value=''}};
+$('cutDelete').onclick=()=>{if(!cut.selected)return;const name=partById(cut.doc,cut.selected).name;removePart(cut.doc,cut.selected,cut.frame);cut.selected=cut.doc.parts[0]?.id||null;change('Pièce supprimée : '+name)};
+$('cutDuplicate').onclick=()=>{const p=partById(cut.doc,cut.selected);if(!p)return;const copy=addPart(cut.doc,{...structuredClone(p),name:p.name+' (copie)',x:p.x+20,y:p.y+20});
+ if(p.images)copy.images=structuredClone(p.images);if(cut.doc.tracks[p.id])cut.doc.tracks[copy.id]=structuredClone(cut.doc.tracks[p.id]);cut.selected=copy.id;change('Pièce dupliquée')};
+
+// ---- Inspector ------------------------------------------------------------------------------------------------------
+const FIELDS={cutX:'x',cutY:'y',cutRot:'rot',cutSx:'sx',cutSy:'sy'};
+const round=v=>String(Math.round(v*100)/100);
+function renderInspector(){
+ const p=partById(cut.doc,cut.selected);$('cutNone').hidden=!!p;$('cutFields').hidden=!p;if(!p)return;
+ const pose=poseOf(cut.doc,p.id,cut.frame),keyed=keyFrames(cut.doc,p.id).includes(cut.frame);
+ for(const [id,prop] of Object.entries(FIELDS)){if(document.activeElement!==$(id))$(id).value=round(pose[prop]);$(id).classList.toggle('keyed',!!cut.doc.tracks[p.id]?.[prop]?.length)}
+ if(document.activeElement!==$('cutName'))$('cutName').value=p.name;
+ $('cutW').value=round(p.w);$('cutH').value=round(p.h);$('cutPx').value=round(p.pivot[0]);$('cutPy').value=round(p.pivot[1]);$('cutColor').value=p.color;$('cutZ').value=String(p.z);
+ const parent=$('cutParent');parent.replaceChildren(new Option('(rien, la scène)',''));
+ for(const q of cut.doc.parts)if(q.id!==p.id&&!isDescendant(cut.doc,q.id,p.id))parent.append(new Option(q.name,q.id));parent.value=p.parent||'';
+ $('cutUnkey').disabled=!keyed;$('cutInterp').disabled=!keyed;$('cutInterp').value=interpolationAt(cut.doc,p.id,cut.frame)||'linear';
+}
+for(const [id,prop] of Object.entries(FIELDS))$(id).onchange=()=>{if(!cut.selected)return;const v=Number($(id).value);if(!Number.isFinite(v))return refresh();
+ editProp(cut.doc,cut.selected,prop,cut.frame,v,{autoKey:cut.autoKey});change()};
+$('cutName').onchange=()=>{const p=partById(cut.doc,cut.selected),name=$('cutName').value.trim();if(p&&name){p.name=name.slice(0,48);change()}};
+$('cutParent').onchange=()=>{try{setParent(cut.doc,cut.selected,$('cutParent').value||null,cut.frame);change('Pièce attachée')}catch(e){status(e.message);refresh()}};
+const shape=(id,set)=>$(id).onchange=()=>{const p=partById(cut.doc,cut.selected),v=Number($(id).value);if(p&&Number.isFinite(v)){set(p,v);change()}else refresh()};
+shape('cutW',(p,v)=>{p.w=Math.max(1,v)});shape('cutH',(p,v)=>{p.h=Math.max(1,v)});shape('cutZ',(p,v)=>{p.z=Math.round(v)});
+shape('cutPx',(p,v)=>movePivot(cut.doc,p.id,cut.frame,v,p.pivot[1]));shape('cutPy',(p,v)=>movePivot(cut.doc,p.id,cut.frame,p.pivot[0],v));
+$('cutColor').onchange=()=>{const p=partById(cut.doc,cut.selected);if(p){p.color=$('cutColor').value;change()}};
+$('cutAutoKey').onchange=()=>{cut.autoKey=$('cutAutoKey').checked};
+$('cutKey').onclick=()=>{if(!cut.selected)return;keyPart(cut.doc,cut.selected,cut.frame);change('Clé posée sur l’image '+(cut.frame+1))};
+$('cutUnkey').onclick=()=>{if(cut.selected&&removeKeys(cut.doc,cut.selected,cut.frame))change('Clé retirée')};
+$('cutInterp').onchange=()=>{if(setInterpolation(cut.doc,cut.selected,cut.frame,$('cutInterp').value))change('Mouvement : '+$('cutInterp').selectedOptions[0].text)};
+// ---- Scene: pick, move, turn, pivot ---------------------------------------------------------------------------------
+for(const b of document.querySelectorAll('[data-cut-tool]'))b.onclick=()=>{cut.tool=b.dataset.cutTool;for(const x of document.querySelectorAll('[data-cut-tool]'))x.setAttribute('aria-pressed',String(x===b))};
+const sheetPoint=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)/r.width*cut.doc.width,(e.clientY-r.top)/r.height*cut.doc.height]};
+let drag=null;
+canvas.addEventListener('pointerdown',e=>{
+ if(e.button!==0||cut.playing)return;const point=sheetPoint(e);
+ // Click a part to pick it; with « Tourner », dragging off the part still turns the picked one around its pivot.
+ const hit=hitTest(cut.doc,cut.frame,point);
+ if(hit&&hit.id!==cut.selected){cut.selected=hit.id;refresh()}
+ else if(!hit&&!(cut.tool==='rotate'&&cut.selected)){cut.selected=null;refresh();return}
+ const p=partById(cut.doc,cut.selected),world=worldMatrices(cut.doc,cut.frame),m=world.get(p.id);
+ drag={pointer:e.pointerId,start:point,pose:poseOf(cut.doc,p.id,cut.frame),pivot:[...p.pivot],parentInv:invert(p.parent?world.get(p.parent):[1,0,0,1,0,0]),centre:[m[4],m[5]],inv:invert(m),moved:false};
+ canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!drag||e.pointerId!==drag.pointer)return;const p=partById(cut.doc,cut.selected),point=sheetPoint(e);drag.moved=true;
+ if(cut.tool==='move'){const [ax,ay]=apply(drag.parentInv,drag.start),[bx,by]=apply(drag.parentInv,point);
+  setLive(p,'x',drag.pose.x+bx-ax);setLive(p,'y',drag.pose.y+by-ay)}
+ else if(cut.tool==='rotate'){const a=Math.atan2(drag.start[1]-drag.centre[1],drag.start[0]-drag.centre[0]),b=Math.atan2(point[1]-drag.centre[1],point[0]-drag.centre[0]);
+  let d=(b-a)*180/Math.PI;d=((d+540)%360)-180;if(e.shiftKey)d=Math.round(d/15)*15;setLive(p,'rot',drag.pose.rot+d)}
+ else if(cut.tool==='pivot'){const [lx,ly]=apply(drag.inv,point);movePivotLive(p,drag.pivot[0]+lx/p.w,drag.pivot[1]+ly/p.h)}
+ draw();renderInspector();
+});
+// During the drag the value changes without a history entry; the drop records one step.
+function setLive(p,prop,v){editProp(cut.doc,p.id,prop,cut.frame,v,{autoKey:cut.autoKey})}
+function movePivotLive(p,u,v){const [u0,v0]=p.pivot;if(Math.abs(u-u0)+Math.abs(v-v0)>1e-6)movePivot(cut.doc,p.id,cut.frame,u,v)}
+const drop=e=>{if(!drag||e.pointerId!==drag.pointer)return;const moved=drag.moved;drag=null;if(moved)change({move:'Pièce déplacée',rotate:'Pièce tournée',pivot:'Pivot placé'}[cut.tool]);};
+canvas.addEventListener('pointerup',drop);canvas.addEventListener('pointercancel',drop);
+
+// ---- Mouth (lipsync) ------------------------------------------------------------------------------------------------
+const MOUTH_NAMES={rest:'Repos',MBP:'M B P',A:'A',E:'E I',O:'O',U:'OU U',FV:'F V',L:'L T D'};
+for(const m of MOUTHS){const b=document.createElement('button');b.type='button';b.dataset.mouth=m;b.title=MOUTH_NAMES[m];b.setAttribute('aria-label','Bouche '+MOUTH_NAMES[m]);
+ const c=document.createElement('canvas');c.width=80;c.height=52;const g=c.getContext('2d');g.translate(40,26);drawMouth(g,m,56,38,'#7a1f2b');
+ const t=document.createElement('span');t.textContent=MOUTH_NAMES[m];b.append(c,t);b.onclick=()=>{setMouth(cut.doc,cut.frame,m);change('Bouche « '+MOUTH_NAMES[m]+' » sur l’image '+(cut.frame+1))};$('cutMouths').append(b)}
+function renderMouths(){const now=mouthAt(cut.doc,cut.frame);for(const b of $('cutMouths').children)b.setAttribute('aria-pressed',String(b.dataset.mouth===now))}
+$('lipTextGo').onclick=()=>{const text=$('lipText').value.trim();if(!text){status('Écris le texte que dit le personnage.');return}
+ if(!cut.doc.mouth.part)status('Ajoute d’abord une bouche au personnage (ou le pantin exemple).');
+ const end=lipsyncText(cut.doc,text,{start:cut.frame,rate:Number($('lipRate').value)||12});change('Lipsync du texte : images '+(cut.frame+1)+' à '+(end+1)+(end>=cut.doc.frames-1?' (allonge la durée pour tout dire)':''))};
+$('lipAudio').onchange=async()=>{const file=$('lipAudio').files[0];if(!file)return;
+ try{const data=await file.arrayBuffer(),ctx=new OfflineAudioContext(1,1,44100),buffer=await ctx.decodeAudioData(data);
+  const mono=new Float32Array(buffer.length);for(let c=0;c<buffer.numberOfChannels;c++){const ch=buffer.getChannelData(c);for(let i=0;i<ch.length;i++)mono[i]+=ch[i]/buffer.numberOfChannels}
+  const levels=audioLevels(mono,buffer.sampleRate,cut.doc.fps);if(cut.frame+levels.length>cut.doc.frames)setFrames(cut.doc,cut.frame+levels.length+1);
+  lipsyncLevels(cut.doc,levels,{start:cut.frame});change('Lipsync du son « '+file.name+' » : '+buffer.duration.toFixed(2)+' s')}
+ catch(e){status('Son illisible : '+(e?.message||e))}finally{$('lipAudio').value=''}};
+$('lipClear').onclick=()=>{cut.doc.mouth.keys=[];change('Bouche effacée')};
+$('mouthImage').onchange=async()=>{const file=$('mouthImage').files[0],p=partById(cut.doc,cut.doc.mouth.part);if(!file)return;
+ try{if(!p)throw Error('Ajoute d’abord une bouche.');const {src}=await readImage(file),m=mouthAt(cut.doc,cut.frame);p.images[m]=src;change('Image de la bouche « '+MOUTH_NAMES[m]+' »')}catch(e){status(e.message)}finally{$('mouthImage').value=''}};
+
+// ---- Timeline -------------------------------------------------------------------------------------------------------
+const tl=$('cutTimeline');
+function drawTimeline(){
+ const r=tl.getBoundingClientRect();if(!r.width)return;const w=Math.round(r.width*devicePixelRatio),h=Math.round(r.height*devicePixelRatio);if(tl.width!==w)tl.width=w;if(tl.height!==h)tl.height=h;
+ const g=tl.getContext('2d'),n=cut.doc.frames,x=f=>8*devicePixelRatio+(w-16*devicePixelRatio)*(n>1?f/(n-1):0),row=h/3;
+ g.clearRect(0,0,w,h);g.fillStyle='#10141b';g.fillRect(0,0,w,h);g.fillStyle='#9aa6b8';g.font=(10*devicePixelRatio)+'px system-ui';
+ const every=Math.max(1,Math.ceil(n/(w/(40*devicePixelRatio))));for(let f=0;f<n;f+=every){g.fillRect(x(f),0,1,row*.4);g.fillText(String(f+1),x(f)+2,row*.8)}
+ g.fillStyle='#bbf45b';for(const f of cut.selected?keyFrames(cut.doc,cut.selected):[]){const cx=x(f),cy=row*1.5,s=5*devicePixelRatio;g.beginPath();g.moveTo(cx,cy-s);g.lineTo(cx+s,cy);g.lineTo(cx,cy+s);g.lineTo(cx-s,cy);g.fill()}
+ g.fillStyle='#f06ba8';for(const k of cut.doc.mouth.keys){g.fillRect(x(k.f)-1,row*2.2,2*devicePixelRatio,row*.6);g.fillText(k.shape,x(k.f)+3,row*2.75)}
+ g.fillStyle='#ff3d6e';g.fillRect(x(cut.frame)-1,0,2*devicePixelRatio,h);
+}
+const frameAt=e=>{const r=tl.getBoundingClientRect();return Math.round((e.clientX-r.left-8)/(r.width-16)*(cut.doc.frames-1))};
+tl.addEventListener('pointerdown',e=>{tl.setPointerCapture(e.pointerId);if(cut.playing){cut.playing=false;syncPlay()}go(frameAt(e))});
+tl.addEventListener('pointermove',e=>{if(tl.hasPointerCapture(e.pointerId))go(frameAt(e))});
+
+// ---- Playback ---------------------------------------------------------------------------------------------------------
+let last=0;
+function syncPlay(){$('cutPlay').textContent=cut.playing?'❚❚ Pause':'▶ Lire';$('cutPlay').setAttribute('aria-pressed',String(cut.playing))}
+$('cutPlay').onclick=()=>{cut.playing=!cut.playing;last=performance.now();syncPlay();if(cut.playing)requestAnimationFrame(tick);else refresh()};
+function tick(now){if(!cut.playing||!active()){cut.playing=false;syncPlay();return}const step=1000/cut.doc.fps;
+ if(now-last>=step){const n=Math.floor((now-last)/step);last+=n*step;cut.frame=(cut.frame+n)%cut.doc.frames;draw();drawTimeline();renderMouths();$('cutFrameLabel').textContent='Lecture · image '+(cut.frame+1)+' / '+cut.doc.frames}
+ requestAnimationFrame(tick)}
+$('cutPrev').onclick=()=>go(cut.frame-1);$('cutNext').onclick=()=>go(cut.frame+1);
+$('cutFps').onchange=()=>{cut.doc.fps=Math.max(1,Math.min(60,Math.round(Number($('cutFps').value)||24)));change()};
+$('cutFrames').onchange=()=>{setFrames(cut.doc,$('cutFrames').value);cut.frame=Math.min(cut.frame,cut.doc.frames-1);change('Durée : '+cut.doc.frames+' images')};
+
+// ---- Files, history ----------------------------------------------------------------------------------------------------
+const download=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$('cutNew').onclick=()=>{if(cut.history.past.length&&!confirm('Commencer une nouvelle animation de pantin ? Le travail en cours reste dans « Ouvrir » s’il a été enregistré.'))return;
+ const [w,h]=$('cutFormat').value.split('x').map(Number);load(createCutout({width:w,height:h,fps:cut.doc.fps}));change('Nouvelle animation '+w+' × '+h)};
+$('cutSample').onclick=()=>{const torso=addSamplePuppet(cut.doc);cut.selected=torso.id;change('Pantin exemple ajouté : choisis un bras et tourne-le')};
+$('cutSave').onclick=()=>download(new Blob([JSON.stringify(cut.doc)],{type:'application/json'}),'pantin.animated-cutout.json');
+$('cutOpen').onchange=async()=>{const file=$('cutOpen').files[0];if(!file)return;try{load(readCutout(JSON.parse(await file.text())));status('Pantin ouvert : '+cut.doc.parts.length+' pièce(s)')}catch(e){status(e.message)}finally{$('cutOpen').value=''}};
+$('cutPng').onclick=()=>{const c=document.createElement('canvas');renderCutout(c,cut.doc,{frame:cut.frame});c.toBlob(b=>download(b,'pantin-'+String(cut.frame+1).padStart(4,'0')+'.png'),'image/png')};
+function restore(doc,label){if(!doc)return;cut.doc=doc;if(!partById(doc,cut.selected))cut.selected=doc.parts[0]?.id||null;cut.frame=Math.min(cut.frame,doc.frames-1);refresh();status(label)}
+$('cutUndo').onclick=()=>restore(undo(cut.history),'Annulé');$('cutRedo').onclick=()=>restore(redo(cut.history),'Rétabli');
+
+addEventListener('keydown',e=>{
+ if(!active()||e.target.closest('input,select,textarea'))return;const k=e.key.toLowerCase();
+ if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?$('cutRedo').click():$('cutUndo').click()}
+ else if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('cutRedo').click()}
+ else if(e.ctrlKey||e.metaKey||e.altKey)return;
+ else if(k===' '){e.preventDefault();$('cutPlay').click()}
+ else if(k===','||k==='arrowleft')go(cut.frame-1);else if(k==='.'||k==='arrowright')go(cut.frame+1);
+ else if(k==='k')$('cutKey').click();
+ else if(k==='v'||k==='r'||k==='p')document.querySelector('[data-cut-tool="'+{v:'move',r:'rotate',p:'pivot'}[k]+'"]').click();
+ else if(k==='delete')$('cutDelete').click();
+});
+/** Opens the cut-out workspace (the first time: the saved work, or the example puppet on a new sheet). */
+export function openCutout(){if(!cut.doc){const doc=saved();if(doc)load(doc);else{const fresh=createCutout();addSamplePuppet(fresh);load(fresh)}}else{fit();refresh()}}
+cut.open=openCutout;cut.go=go;cut.refresh=refresh;cut.select=select;

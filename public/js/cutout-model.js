@@ -1,0 +1,213 @@
+// WarLike ANIMATED — 2D cut-out (puppet) animation, pure data (WA.04). No DOM: the workspace draws and edits it.
+// A puppet is a tree of parts (rectangle, ellipse, image or mouth). Each part turns around its pivot; children
+// follow their parent (2D bones, forward kinematics). Properties x, y, rot (degrees), sx, sy get keys on frames,
+// eased like the 3D clips (same `i` / `b` per key). The mouth part changes shape over time (lipsync): from text, from
+// the loudness of a sound, or by hand.
+import {ease,INTERPOLATIONS} from './clip-model.js';
+
+export const CUTOUT_SCHEMA='warlike.animated.cutout.v1';
+export const PROPS=Object.freeze(['x','y','rot','sx','sy']);
+export const KINDS=Object.freeze(['rect','ellipse','image','mouth']);
+/** Mouth shapes (after Preston Blair): rest, MBP (closed lips), A (wide open), E, O, U, FV (teeth on lip), L (tongue). */
+export const MOUTHS=Object.freeze(['rest','MBP','A','E','O','U','FV','L']);
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const num=(v,d)=>Number.isFinite(Number(v))?Number(v):d;
+let serial=0;const newId=p=>p+'-'+Date.now().toString(36)+'-'+(serial++).toString(36);
+
+export function createCutout({width=1280,height=720,fps=24,frames=48,background='#ffffff'}={}){
+ return {schema:CUTOUT_SCHEMA,width:clamp(Math.round(num(width,1280)),16,4096),height:clamp(Math.round(num(height,720)),16,4096),
+  fps:clamp(Math.round(num(fps,24)),1,60),frames:clamp(Math.round(num(frames,48)),1,20000),background:/^#[0-9a-f]{6}$/i.test(background)?background:'#ffffff',
+  parts:[],tracks:{},mouth:{part:null,keys:[]}};
+}
+
+// ---- Parts --------------------------------------------------------------------------------------------------------
+/** Adds a part. `pivot` is a fraction of the size (0.5, 0.5 = centre); x, y are relative to the parent's pivot. */
+export function addPart(doc,{name,kind='rect',parent=null,w=100,h=100,color='#e2483d',radius=.2,image=null,pivot=[.5,.5],x=0,y=0,rot=0,sx=1,sy=1,z}={}){
+ if(!KINDS.includes(kind))throw Error('Type de pièce inconnu : '+kind);
+ if(parent!==null&&!doc.parts.some(p=>p.id===parent))throw Error('Parent introuvable.');
+ const part={id:newId('part'),name:String(name||'Pièce '+(doc.parts.length+1)).slice(0,48),kind,parent,w:clamp(num(w,100),1,8192),h:clamp(num(h,100),1,8192),
+  color:/^#[0-9a-f]{6}$/i.test(color)?color:'#e2483d',radius:clamp(num(radius,.2),0,.5),pivot:[num(pivot[0],.5),num(pivot[1],.5)],
+  x:num(x,0),y:num(y,0),rot:num(rot,0),sx:num(sx,1),sy:num(sy,1),z:num(z,doc.parts.length)};
+ if(kind==='image'&&typeof image==='string'&&image.startsWith('data:image/'))part.image=image;
+ if(kind==='mouth'){part.images={};if(!doc.mouth.part)doc.mouth.part=part.id}
+ doc.parts.push(part);return part;
+}
+export const partById=(doc,id)=>doc.parts.find(p=>p.id===id)||null;
+export const childrenOf=(doc,id)=>doc.parts.filter(p=>p.parent===id);
+export function isDescendant(doc,id,ancestor){let p=partById(doc,id);for(let n=0;p&&n<1000;n++){if(p.parent===ancestor)return true;p=partById(doc,p.parent)}return false}
+/** Removes a part; its children move to its parent (they keep their place on screen at frame `frame`). */
+export function removePart(doc,id,frame=0){
+ const part=partById(doc,id);if(!part)return false;
+ for(const c of childrenOf(doc,id))setParent(doc,c.id,part.parent,frame);
+ doc.parts=doc.parts.filter(p=>p.id!==id);delete doc.tracks[id];
+ if(doc.mouth.part===id){doc.mouth.part=doc.parts.find(p=>p.kind==='mouth')?.id||null}
+ return true;
+}
+/** Attaches a part to another (or to nothing), keeping its place on screen at `frame`. Refuses loops. */
+export function setParent(doc,id,parent,frame=0){
+ const part=partById(doc,id);if(!part)throw Error('Pièce introuvable.');
+ if(parent===id||(parent!==null&&(!partById(doc,parent)||isDescendant(doc,parent,id))))throw Error('Une pièce ne peut pas dépendre d’elle-même.');
+ const world=worldMatrices(doc,frame),from=world.get(id),to=parent===null?IDENTITY:world.get(parent);
+ const local=decompose(multiply(invert(to),from)),now=poseOf(doc,id,frame);
+ part.parent=parent;
+ for(const p of PROPS){const delta=local[p]-now[p];part[p]+=delta;for(const k of doc.tracks[id]?.[p]||[])k.v+=delta}
+ return part;
+}
+
+/** Moves the pivot (fraction of the size) without moving anything on screen at `frame`: the part's x, y (rest and
+ *  keys) follow, and its children move back by the same amount. */
+export function movePivot(doc,id,frame,u,v){
+ const p=partById(doc,id);if(!p)throw Error('Pièce introuvable.');u=num(u,p.pivot[0]);v=num(v,p.pivot[1]);
+ const pose=poseOf(doc,id,frame),r=pose.rot*Math.PI/180,du=(u-p.pivot[0])*p.w,dv=(v-p.pivot[1])*p.h,dx=du*pose.sx,dy=dv*pose.sy;
+ const ox=dx*Math.cos(r)-dy*Math.sin(r),oy=dx*Math.sin(r)+dy*Math.cos(r);p.pivot=[u,v];p.x+=ox;p.y+=oy;
+ for(const k of doc.tracks[id]?.x||[])k.v+=ox;for(const k of doc.tracks[id]?.y||[])k.v+=oy;
+ for(const c of childrenOf(doc,id)){c.x-=du;c.y-=dv;for(const k of doc.tracks[c.id]?.x||[])k.v-=du;for(const k of doc.tracks[c.id]?.y||[])k.v-=dv}
+}
+
+// ---- Keys ---------------------------------------------------------------------------------------------------------
+/** Sets a key (replaces the one on the same frame). */
+export function setKey(doc,id,prop,frame,value){
+ if(!PROPS.includes(prop))throw Error('Propriété inconnue : '+prop);if(!partById(doc,id))throw Error('Pièce introuvable.');
+ const f=clamp(Math.round(num(frame,0)),0,doc.frames-1),keys=((doc.tracks[id]??={})[prop]??=[]);
+ const old=keys.find(k=>k.f===f);if(old)old.v=num(value,0);else{keys.push({f,v:num(value,0)});keys.sort((a,b)=>a.f-b.f)}
+}
+/** Keys every property of a part at a frame with its current values. */
+export function keyPart(doc,id,frame){const v=poseOf(doc,id,frame);for(const p of PROPS)setKey(doc,id,p,frame,v[p])}
+export function removeKeys(doc,id,frame){let n=0;for(const keys of Object.values(doc.tracks[id]||{})){const i=keys.findIndex(k=>k.f===frame);if(i>=0){keys.splice(i,1);n++}}return n}
+export const keyFrames=(doc,id=null)=>[...new Set(Object.entries(doc.tracks).filter(([p])=>id===null||p===id).flatMap(([,t])=>Object.values(t).flat().map(k=>k.f)))].sort((a,b)=>a-b);
+export function setInterpolation(doc,id,frame,interpolation,handles=null){
+ if(!INTERPOLATIONS.includes(interpolation))throw Error('Interpolation inconnue : '+interpolation);
+ let n=0;for(const keys of Object.values(doc.tracks[id]||{}))for(const k of keys)if(k.f===frame){if(interpolation==='linear')delete k.i;else k.i=interpolation;if(interpolation==='bezier'&&handles)k.b=handles.map(Number);else delete k.b;n++}
+ return n;
+}
+export const interpolationAt=(doc,id,frame)=>Object.values(doc.tracks[id]||{}).flat().find(k=>k.f===frame)?.i||(keyFrames(doc,id).includes(frame)?'linear':null);
+/** Changes a property: on a key (auto key, or when the property already has keys), or else the rest value. */
+export function editProp(doc,id,prop,frame,value,{autoKey=false}={}){
+ const part=partById(doc,id);if(!part)throw Error('Pièce introuvable.');
+ if(autoKey||doc.tracks[id]?.[prop]?.length)setKey(doc,id,prop,frame,value);else part[prop]=num(value,part[prop]);
+}
+/** Number of frames; keys past the end are dropped. */
+export function setFrames(doc,frames){doc.frames=clamp(Math.round(num(frames,doc.frames)),1,20000);
+ for(const t of Object.values(doc.tracks))for(const p of Object.keys(t))t[p]=t[p].filter(k=>k.f<doc.frames);doc.mouth.keys=doc.mouth.keys.filter(k=>k.f<doc.frames)}
+
+// ---- Pose -----------------------------------------------------------------------------------------------------------
+function value(keys,rest,frame){
+ if(!keys?.length)return rest;if(frame<=keys[0].f)return keys[0].v;if(frame>=keys.at(-1).f)return keys.at(-1).v;
+ const i=keys.findIndex(k=>k.f>frame),a=keys[i-1],b=keys[i];return a.v+(b.v-a.v)*ease(a,(frame-a.f)/(b.f-a.f));
+}
+/** x, y, rot, sx, sy of a part at a (possibly fractional) frame. */
+export function poseOf(doc,id,frame){const part=partById(doc,id),t=doc.tracks[id]||{};return Object.fromEntries(PROPS.map(p=>[p,value(t[p],part[p],frame)]))}
+// 2D affine matrices as [a,b,c,d,e,f] (the canvas setTransform order).
+export const IDENTITY=Object.freeze([1,0,0,1,0,0]);
+export const multiply=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
+export function invert([a,b,c,d,e,f]){const det=a*d-b*c||1e-12;return [d/det,-b/det,-c/det,a/det,(c*f-d*e)/det,(b*e-a*f)/det]}
+export const apply=(m,[x,y])=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+export function localMatrix({x,y,rot,sx,sy}){const r=rot*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return [c*sx,s*sx,-s*sy,c*sy,x,y]}
+function decompose([a,b,c,d,e,f]){const sx=Math.hypot(a,b),rot=Math.atan2(b,a)*180/Math.PI,sy=(a*d-b*c)/(sx||1e-12);return {x:e,y:f,rot,sx,sy}}
+/** World matrix of every part at a frame (origin = the part's pivot). */
+export function worldMatrices(doc,frame){
+ const out=new Map(),visit=(id,depth)=>{if(out.has(id))return out.get(id);const part=partById(doc,id);
+  const parent=part.parent&&depth<1000?visit(part.parent,depth+1):IDENTITY,m=multiply(parent,localMatrix(poseOf(doc,id,frame)));out.set(id,m);return m};
+ for(const p of doc.parts)visit(p.id,0);return out;
+}
+/** Parts in drawing order (z, then creation order). */
+export const drawOrder=doc=>doc.parts.map((p,i)=>[p,i]).sort((a,b)=>a[0].z-b[0].z||a[1]-b[1]).map(([p])=>p);
+/** The topmost part under a point of the sheet, or null. */
+export function hitTest(doc,frame,point){
+ const world=worldMatrices(doc,frame);
+ for(const part of drawOrder(doc).reverse()){
+  const [lx,ly]=apply(invert(world.get(part.id)),point),u=lx/part.w+part.pivot[0],v=ly/part.h+part.pivot[1];
+  if(part.kind==='ellipse'||part.kind==='mouth'?(u-.5)**2+(v-.5)**2<=.25:u>=0&&u<=1&&v>=0&&v<=1)return part;
+ }
+ return null;
+}
+
+// ---- Lipsync --------------------------------------------------------------------------------------------------------
+/** The mouth shape at a frame. */
+export function mouthAt(doc,frame){let shape='rest';for(const k of doc.mouth.keys){if(k.f>frame)break;shape=k.shape}return shape}
+export function setMouth(doc,frame,shape){
+ if(!MOUTHS.includes(shape))throw Error('Forme de bouche inconnue : '+shape);
+ const f=clamp(Math.round(num(frame,0)),0,doc.frames-1),old=doc.mouth.keys.find(k=>k.f===f);
+ if(old)old.shape=shape;else{doc.mouth.keys.push({f,shape});doc.mouth.keys.sort((a,b)=>a.f-b.f)}
+}
+const RULES=[[/^(ou|où|u|û|ù|w)/,'U'],[/^(eau|au|o|ô)/,'O'],[/^(a|à|â)/,'A'],[/^(e|é|è|ê|ë|i|î|ï|y)/,'E'],[/^(m|b|p)/,'MBP'],[/^(f|v|ph)/,'FV'],[/^(th|l|n|t|d)/,'L'],[/^[a-zçœæ]/,'E']];
+/** Mouth shapes of a text, letter group by letter group; spaces and punctuation are pauses (`rest`). */
+export function textToMouths(text){
+ const s=String(text).toLowerCase().normalize('NFC'),out=[];
+ for(let i=0;i<s.length;){
+  if(/[.!?;:…]/.test(s[i])){out.push({shape:'rest',pause:3});i++;continue}
+  if(/[\s,'’-]/.test(s[i])){if(out.at(-1)?.shape!=='rest')out.push({shape:'rest',pause:1});i++;continue}
+  const rest=s.slice(i),rule=RULES.find(([re])=>re.test(rest));
+  if(!rule){i++;continue}
+  const len=rest.match(rule[0])[0].length;out.push({shape:rule[1]});i+=len;
+ }
+ return out;
+}
+/** Writes mouth keys from a text, starting at `start`, `rate` mouth shapes per second. Returns the last frame used. */
+export function lipsyncText(doc,text,{start=0,rate=12}={}){
+ const units=textToMouths(text);if(!units.length)return start;
+ const step=doc.fps/clamp(num(rate,12),1,30);let f=start,end=start;
+ for(const unit of units)end+=step*(unit.pause||1);
+ doc.mouth.keys=doc.mouth.keys.filter(k=>k.f<start||k.f>end);
+ let last=null;
+ for(const unit of units){const frame=Math.round(f);if(frame>=doc.frames)break;if(unit.shape!==last){setMouth(doc,frame,unit.shape);last=unit.shape}f+=step*(unit.pause||1)}
+ if(Math.round(f)<doc.frames)setMouth(doc,Math.round(f),'rest');
+ return Math.min(doc.frames-1,Math.round(f));
+}
+/** Loudness (RMS) of each animation frame of a sound. */
+export function audioLevels(samples,sampleRate,fps){
+ const per=sampleRate/fps,out=[];
+ for(let f=0;f*per<samples.length;f++){const a=Math.floor(f*per),b=Math.min(samples.length,Math.floor((f+1)*per));let sum=0;for(let i=a;i<b;i++)sum+=samples[i]*samples[i];out.push(Math.sqrt(sum/Math.max(1,b-a)))}
+ return out;
+}
+/** Writes mouth keys from loudness: silence → rest, then E, O, A as it gets louder; each shape held 2 frames or more. */
+export function lipsyncLevels(doc,levels,{start=0}={}){
+ const peak=Math.max(...levels,1e-9),end=Math.min(doc.frames-1,start+levels.length);
+ doc.mouth.keys=doc.mouth.keys.filter(k=>k.f<start||k.f>end);
+ let last=null,since=0;
+ levels.forEach((level,i)=>{const f=start+i;if(f>=doc.frames)return;const r=level/peak;
+  const shape=r<.12?'rest':r<.35?'E':r<.65?'O':'A';
+  if(shape!==last&&(last===null||f-since>=2)){setMouth(doc,f,shape);last=shape;since=f}});
+ if(end<doc.frames&&last!=='rest')setMouth(doc,end,'rest');
+ return doc.mouth.keys.length;
+}
+
+// ---- Example puppet ------------------------------------------------------------------------------------------------
+/** A simple character to start from: torso, head with eyes and a mouth, arms and legs in two pieces. */
+export function addSamplePuppet(doc){
+ const cx=doc.width/2,cy=doc.height*.52,k=doc.height/720,P=(o)=>addPart(doc,o);
+ const torso=P({name:'Torse',w:150*k,h:190*k,color:'#3b82f6',radius:.3,pivot:[.5,.9],x:cx,y:cy+60*k,z:3});
+ const T=torso.id,limb=(name,parent,x,y,w,h,color,z)=>P({name,parent,w,h,color,radius:.5,pivot:[.5,.08],x,y,z});
+ const head=P({name:'Tête',kind:'ellipse',parent:T,w:150*k,h:140*k,color:'#f6c89f',pivot:[.5,.95],y:-165*k,z:6});
+ P({name:'Œil gauche',kind:'ellipse',parent:head.id,w:18*k,h:26*k,color:'#1b1b1f',x:-30*k,y:-80*k,z:7});
+ P({name:'Œil droit',kind:'ellipse',parent:head.id,w:18*k,h:26*k,color:'#1b1b1f',x:30*k,y:-80*k,z:7});
+ P({name:'Bouche',kind:'mouth',parent:head.id,w:60*k,h:40*k,color:'#7a1f2b',y:-35*k,z:7});
+ const armL=limb('Bras gauche',T,-70*k,-150*k,36*k,95*k,'#3b82f6',2),armR=limb('Bras droit',T,70*k,-150*k,36*k,95*k,'#3b82f6',8);
+ limb('Avant-bras gauche',armL.id,0,82*k,30*k,85*k,'#f6c89f',1);limb('Avant-bras droit',armR.id,0,82*k,30*k,85*k,'#f6c89f',9);
+ const legL=limb('Cuisse gauche',T,-38*k,-12*k,44*k,100*k,'#26304a',2),legR=limb('Cuisse droite',T,38*k,-12*k,44*k,100*k,'#26304a',2);
+ limb('Jambe gauche',legL.id,0,88*k,38*k,95*k,'#26304a',1);limb('Jambe droite',legR.id,0,88*k,38*k,95*k,'#26304a',1);
+ return torso;
+}
+
+// ---- File -----------------------------------------------------------------------------------------------------------
+/** Reads a saved cut-out animation, checking every value; unknown fields are dropped, loops are cut. */
+export function readCutout(value){
+ if(!value||value.schema!==CUTOUT_SCHEMA||!Array.isArray(value.parts))throw Error('Animation de pantin invalide.');
+ const doc=createCutout(value),ids=new Set();
+ for(const p of value.parts.slice(0,500)){
+  if(!p||typeof p.id!=='string'||ids.has(p.id)||!KINDS.includes(p.kind))continue;
+  const part={id:p.id.slice(0,64),name:String(p.name||'Pièce').slice(0,48),kind:p.kind,parent:typeof p.parent==='string'?p.parent:null,
+   w:clamp(num(p.w,100),1,8192),h:clamp(num(p.h,100),1,8192),color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#e2483d',radius:clamp(num(p.radius,.2),0,.5),
+   pivot:[num(p.pivot?.[0],.5),num(p.pivot?.[1],.5)],x:num(p.x,0),y:num(p.y,0),rot:num(p.rot,0),sx:num(p.sx,1),sy:num(p.sy,1),z:num(p.z,0)};
+  if(part.kind==='image'&&typeof p.image==='string'&&p.image.startsWith('data:image/'))part.image=p.image;
+  if(part.kind==='mouth'){part.images={};for(const m of MOUTHS){const src=p.images?.[m];if(typeof src==='string'&&src.startsWith('data:image/'))part.images[m]=src}}
+  ids.add(part.id);doc.parts.push(part);
+ }
+ for(const part of doc.parts)if(part.parent&&(!ids.has(part.parent)||isDescendant(doc,part.parent,part.id)||part.parent===part.id))part.parent=null;
+ for(const [id,track] of Object.entries(value.tracks||{}))if(ids.has(id))for(const p of PROPS)for(const k of Array.isArray(track?.[p])?track[p]:[])
+  if(Number.isFinite(Number(k?.f))&&Number.isFinite(Number(k?.v))){setKey(doc,id,p,k.f,k.v);const key=doc.tracks[id][p].find(x=>x.f===Math.round(k.f));
+   if(INTERPOLATIONS.includes(k.i)&&k.i!=='linear')key.i=k.i;if(k.i==='bezier'&&Array.isArray(k.b)&&k.b.length===4&&k.b.every(Number.isFinite))key.b=k.b.slice()}
+ doc.mouth.part=ids.has(value.mouth?.part)&&partById(doc,value.mouth.part).kind==='mouth'?value.mouth.part:doc.parts.find(p=>p.kind==='mouth')?.id||null;
+ for(const k of Array.isArray(value.mouth?.keys)?value.mouth.keys:[])if(MOUTHS.includes(k?.shape)&&Number.isFinite(Number(k.f)))setMouth(doc,k.f,k.shape);
+ return doc;
+}

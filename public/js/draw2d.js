@@ -23,7 +23,7 @@ function draw(){
 function refresh(){draw();renderLayers();renderStrip();
  $('drawFrameLabel').textContent='Dessin '+(d2.index+1)+' / '+d2.doc.frames.length+' · image '+(startOf(d2.doc,d2.index)+1)+' / '+frameCount(d2.doc)+' · '+(frameCount(d2.doc)/d2.doc.fps).toFixed(2)+' s';
  $('drawHold').value=String(d2.doc.frames[d2.index].hold);$('drawFps').value=String(d2.doc.fps);$('drawUndo').disabled=!d2.history.past.length;$('drawRedo').disabled=!d2.history.future.length}
-new ResizeObserver(()=>{if(d2.doc&&!document.body.classList.contains('mode-3d')){fit();draw()}}).observe(stage);
+new ResizeObserver(()=>{if(d2.doc&&document.body.classList.contains('mode-2d')){fit();draw()}}).observe(stage);
 
 // ---- Drawing with the pointer -------------------------------------------------------------------------------------
 let stroke=null;
@@ -106,7 +106,7 @@ $('drawOpen').onchange=async()=>{const file=$('drawOpen').files[0];if(!file)retu
 $('drawPng').onclick=()=>{const c=document.createElement('canvas');renderFrame(c,d2.doc,{index:d2.index});c.toBlob(b=>download(b,'image-'+String(startOf(d2.doc,d2.index)+1).padStart(4,'0')+'.png'),'image/png')};
 
 addEventListener('keydown',e=>{
- if(document.body.classList.contains('mode-3d')||e.target.closest('input,select,textarea'))return;
+ if(!document.body.classList.contains('mode-2d')||e.target.closest('input,select,textarea'))return;
  const k=e.key.toLowerCase();
  if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?$('drawRedo').click():$('drawUndo').click()}
  else if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();$('drawRedo').click()}

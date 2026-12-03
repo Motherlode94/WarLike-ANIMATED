@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="WarLike ANIMATED : créer et modifier les animations de personnages 3D pour WarLike Engine et le WarLike Store.">
+<meta name="description" content="WarLike ANIMATED : studio d’animation 2D et 3D (dessin image par image, pantins, personnages 3D) pour les dessins animés, les films et les jeux WarLike.">
 <meta name="theme-color" content="#0b0d12">
 <title>WarLike ANIMATED — Studio d'animation</title>
 <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
@@ -14,7 +14,7 @@
 <body class="mode-3d">
 <header class="bar">
  <strong class="brand"><span class="mark" aria-hidden="true">A</span>WARLIKE <span class="accent">ANIMATED</span></strong>
- <nav class="modes" aria-label="Atelier"><button id="mode3d" type="button" aria-pressed="true">Animation 3D</button><button id="mode2d" type="button" aria-pressed="false">Dessin 2D</button></nav>
+ <nav class="modes" aria-label="Atelier"><button id="mode3d" type="button" aria-pressed="true">Animation 3D</button><button id="mode2d" type="button" aria-pressed="false">Dessin 2D</button><button id="modeCut" type="button" aria-pressed="false">Pantin 2D</button></nav>
  <div class="actions only-3d" role="toolbar" aria-label="Fichier">
   <label class="button">Ouvrir un GLB<input id="modelOpen" type="file" accept=".glb,model/gltf-binary" hidden></label>
   <button id="sample" type="button">Exemple (Alien, Quaternius CC0)</button>
@@ -22,7 +22,7 @@
   <label class="button">Ouvrir un projet<input id="projectOpen" type="file" accept=".json,application/json" hidden></label>
   <button id="resume" type="button" hidden>Reprendre le travail enregistré</button>
  </div>
- <p id="status" class="status only-3d" role="status"></p><p id="drawStatus" class="status only-2d" role="status"></p>
+ <p id="status" class="status only-3d" role="status"></p><p id="drawStatus" class="status only-2d" role="status"></p><p id="cutStatus" class="status only-cut" role="status"></p>
 </header>
 <main class="layout only-3d">
  <aside class="panel bones" aria-label="Squelette">
@@ -100,6 +100,53 @@
    <label class="inline">Images/s <input id="drawFps" type="number" min="1" max="60" value="24"></label><span id="drawFrameLabel" class="time"></span>
    <small class="hint">B pinceau · E gomme · O pelure · Espace lire · ← → dessin · Ctrl+Z / Ctrl+Y</small></div>
   <div id="drawStrip" class="strip"></div>
+ </section>
+</main>
+<main class="cut-layout only-cut" aria-label="Pantin 2D (cut-out) et lipsync">
+ <aside class="panel cut-tools" aria-label="Pantin">
+  <h2>Animation</h2>
+  <div class="row"><label>Format <select id="cutFormat"><option value="1280x720">HD 1280 × 720</option><option value="1920x1080">Full HD 1920 × 1080</option><option value="1080x1080">Carré 1080</option><option value="1080x1920">Vertical 1080 × 1920</option></select></label></div>
+  <div class="row"><button id="cutNew" type="button">Nouvelle</button><button id="cutSample" type="button">Pantin exemple</button></div>
+  <div class="row"><button id="cutSave" type="button">Enregistrer</button><label class="button">Ouvrir<input id="cutOpen" type="file" accept=".json,application/json" hidden></label><button id="cutPng" type="button">PNG</button></div>
+  <h2>Pièces</h2>
+  <div class="row"><button id="cutAddRect" type="button">Rectangle</button><button id="cutAddEllipse" type="button">Ellipse</button><button id="cutAddMouth" type="button">Bouche</button><label class="button">Image<input id="cutAddImage" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label></div>
+  <div id="cutParts" class="parts" role="listbox" aria-label="Pièces du pantin"></div>
+  <div class="row"><button id="cutDelete" type="button">Supprimer la pièce</button><button id="cutDuplicate" type="button">Dupliquer</button></div>
+  <h2>Outil</h2>
+  <div class="row"><button type="button" data-cut-tool="move" aria-pressed="false" title="V">Déplacer</button><button type="button" data-cut-tool="rotate" aria-pressed="true" title="R">Tourner</button><button type="button" data-cut-tool="pivot" aria-pressed="false" title="P">Pivot</button></div>
+  <small class="hint">Clic : choisir une pièce · glisser : déplacer, tourner autour du pivot, ou placer le pivot.</small>
+  <div class="row"><button id="cutUndo" type="button" title="Ctrl + Z">Annuler</button><button id="cutRedo" type="button" title="Ctrl + Y">Rétablir</button></div>
+ </aside>
+ <section id="cutStage" class="draw-stage" aria-label="Scène du pantin"><div class="sheet"><canvas id="cutCanvas" aria-label="Pantin : clic pour choisir, glisser pour animer"></canvas></div></section>
+ <aside class="panel cut-inspector" aria-label="Inspecteur de la pièce">
+  <h2>Pièce</h2>
+  <p id="cutNone" class="hint">Choisis une pièce dans la liste ou sur la scène.</p>
+  <div id="cutFields">
+   <label>Nom <input id="cutName" type="text" maxlength="48"></label>
+   <label>Attachée à <select id="cutParent"></select></label>
+   <div class="row"><label>X <input id="cutX" type="number" step="1"></label><label>Y <input id="cutY" type="number" step="1"></label></div>
+   <div class="row"><label>Rotation ° <input id="cutRot" type="number" step="1"></label></div>
+   <div class="row"><label>Échelle X <input id="cutSx" type="number" step="0.05"></label><label>Échelle Y <input id="cutSy" type="number" step="0.05"></label></div>
+   <div class="row"><label>Largeur <input id="cutW" type="number" min="1" step="1"></label><label>Hauteur <input id="cutH" type="number" min="1" step="1"></label></div>
+   <div class="row"><label>Pivot X <input id="cutPx" type="number" step="0.05"></label><label>Pivot Y <input id="cutPy" type="number" step="0.05"></label></div>
+   <div class="row"><label>Couleur <input id="cutColor" type="color"></label><label>Profondeur <input id="cutZ" type="number" step="1"></label></div>
+   <h2>Clés</h2>
+   <label class="check"><input id="cutAutoKey" type="checkbox" checked> Clé automatique</label>
+   <div class="row"><button id="cutKey" type="button" title="K">Clé sur l'image</button><button id="cutUnkey" type="button">Retirer la clé</button></div>
+   <label>Mouvement après la clé <select id="cutInterp"><option value="linear">Linéaire</option><option value="constant">Maintien (saccadé)</option><option value="easeIn">Accélère</option><option value="easeOut">Ralentit</option><option value="easeInOut">Accélère puis ralentit</option></select></label>
+  </div>
+  <h2>Bouche (lipsync)</h2>
+  <div id="cutMouths" class="mouths" role="group" aria-label="Forme de la bouche sur l'image courante"></div>
+  <label>Texte prononcé <textarea id="lipText" rows="2" maxlength="2000" placeholder="Bonjour, je suis un pantin !"></textarea></label>
+  <div class="row"><label>Syllabes/s <input id="lipRate" type="number" min="1" max="30" value="12"></label><button id="lipTextGo" type="button">Depuis le texte</button></div>
+  <div class="row"><label class="button">Depuis un son<input id="lipAudio" type="file" accept="audio/*" hidden></label><button id="lipClear" type="button">Effacer</button></div>
+  <label class="button">Image pour cette forme<input id="mouthImage" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label>
+ </aside>
+ <section class="draw-timeline" aria-label="Timeline du pantin">
+  <div class="row transport"><button id="cutPrev" type="button" aria-label="Image précédente">◀</button><button id="cutPlay" type="button" aria-pressed="false">▶ Lire</button><button id="cutNext" type="button" aria-label="Image suivante">▶</button>
+   <label class="inline">Images/s <input id="cutFps" type="number" min="1" max="60" value="24"></label><label class="inline">Durée (images) <input id="cutFrames" type="number" min="1" max="20000" value="48"></label><span id="cutFrameLabel" class="time"></span>
+   <small class="hint">V déplacer · R tourner · P pivot · K clé · Espace lire · ← → image · Ctrl+Z / Ctrl+Y</small></div>
+  <canvas id="cutTimeline" class="timeline" aria-label="Timeline : clés de la pièce choisie et formes de la bouche"></canvas>
  </section>
 </main>
 </body>

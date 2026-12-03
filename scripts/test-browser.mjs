@@ -118,6 +118,56 @@ try{
  const back=await page.waitForFunction(()=>{const d=globalThis.warlikeDraw?.doc;return d?{frames:d.frames.length,total:d.frames.reduce((n,f)=>n+f.hold,0)}:null}).then(h=>h.jsonValue());
  assert.deepEqual(back,{frames:2,total:3},'the 2D work is back after a reload');
  report.checks.push(`2D: stroke drawn (${ink}), onion skin red (${onion}), 2 drawings / 3 frames (on twos), playback, Ctrl+Z / Ctrl+Y, work back after reload`);
+ // 8. WA.04 — cut-out puppet: pick an arm on the scene, turn it (auto key) at two frames, the pose in between is
+ // interpolated, move the torso, lipsync from text and from a sound, undo / redo, the work back after a reload.
+ await page.click('#modeCut');await page.waitForFunction(()=>globalThis.warlikeCutout?.doc);
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.parts.length),13,'the example puppet is there');
+ const cutPoint=(name,lx=0,ly=0)=>page.evaluate(async([name,lx,ly])=>{const {worldMatrices,apply}=await import('./js/cutout-model.js');const c=globalThis.warlikeCutout,p=c.doc.parts.find(p=>p.name===name);
+  const [x,y]=apply(worldMatrices(c.doc,c.frame).get(p.id),[lx*p.w,ly*p.h]),r=document.getElementById('cutCanvas').getBoundingClientRect();return {x:r.left+x/c.doc.width*r.width,y:r.top+y/c.doc.height*r.height}},[name,lx,ly]);
+ const dragCut=async(a,b)=>{await page.mouse.move(a.x,a.y);await page.mouse.down();for(let n=1;n<=10;n++)await page.mouse.move(a.x+(b.x-a.x)*n/10,a.y+(b.y-a.y)*n/10);await page.mouse.up()};
+ const arm=await cutPoint('Bras droit',0,.6),pivot=await cutPoint('Bras droit');
+ await page.mouse.click(arm.x,arm.y);
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.parts.find(p=>p.id===globalThis.warlikeCutout.selected)?.name),'Bras droit','a click on the scene picks the arm');
+ const reach=Math.hypot(arm.x-pivot.x,arm.y-pivot.y);
+ await dragCut(arm,{x:pivot.x+reach,y:pivot.y});
+ for(let n=0;n<12;n++)await page.keyboard.press('ArrowRight');
+ await dragCut(await cutPoint('Bras droit',0,.6),{x:pivot.x,y:pivot.y-reach});
+ const turn=await page.evaluate(async()=>{const {poseOf,partById}=await import('./js/cutout-model.js');const c=globalThis.warlikeCutout,id=c.selected;
+  return {frame:c.frame,keys:c.doc.tracks[id].rot.map(k=>[k.f,Math.round(k.v)]),mid:Math.round(poseOf(c.doc,id,6).rot),name:partById(c.doc,id).name}});
+ assert.equal(turn.frame,12);assert.deepEqual(turn.keys.map(k=>k[0]),[0,12],'auto key on frames 1 and 13: '+JSON.stringify(turn));
+ assert.ok(Math.abs(turn.keys[0][1]+90)<4&&Math.abs(turn.keys[1][1]+180)<4&&Math.abs(turn.mid+135)<4,'the arm turns and is interpolated in between: '+JSON.stringify(turn));
+ const hand12=await cutPoint('Avant-bras droit',0,.5);
+ await page.click('[data-cut-tool="move"]');const torso=await cutPoint('Torse',0,-.4);await dragCut(torso,{x:torso.x-40,y:torso.y});
+ const moved=await page.evaluate(()=>{const c=globalThis.warlikeCutout,p=c.doc.parts.find(p=>p.name==='Torse');return Math.round(c.doc.tracks[p.id]?.x?.at(-1)?.v-p.x)});
+ assert.ok(moved<-20,'the torso moved left (auto key): '+moved);
+ const hand12b=await cutPoint('Avant-bras droit',0,.5);assert.ok(hand12b.x<hand12.x-15,'the arm follows the torso');
+ await page.click('[data-cut-tool="rotate"]');
+ // Lipsync from text, at frame 1.
+ for(let n=0;n<12;n++)await page.keyboard.press('ArrowLeft');
+ await page.fill('#lipText','papa');await page.click('#lipTextGo');
+ const mouthKeys=await page.evaluate(()=>globalThis.warlikeCutout.doc.mouth.keys.map(k=>k.shape).join(' '));
+ assert.equal(mouthKeys,'MBP A MBP A rest');
+ const mouthPixel=async()=>{const m=await cutPoint('Bouche',0,-.35);return page.evaluate(([x,y])=>{const c=document.getElementById('cutCanvas'),r=c.getBoundingClientRect(),g=c.getContext('2d');
+  return [...g.getImageData(Math.round((x-r.left)/r.width*c.width),Math.round((y-r.top)/r.height*c.height),1,1).data].slice(0,3)},[m.x,m.y])};
+ const closed=await mouthPixel();await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');const open=await mouthPixel();
+ assert.ok(open.every(v=>v>235)&&closed[2]<200,'the mouth opens on « a » (teeth show): closed '+closed+', open '+open);
+ assert.equal(await page.getAttribute('#cutMouths [data-mouth="A"]','aria-pressed'),'true');
+ // Lipsync from a sound: 0.5 s of silence, 0.5 s loud, 0.5 s of silence (WAV made here).
+ const rate=8000,n=rate*1.5,wav=Buffer.alloc(44+n*2);wav.write('RIFF',0);wav.writeUInt32LE(36+n*2,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+ wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(n*2,40);
+ for(let i=0;i<n;i++)wav.writeInt16LE(i>=rate*.5&&i<rate?Math.round(20000*Math.sin(i/3)):0,44+i*2);
+ for(let k=0;k<2;k++)await page.keyboard.press('ArrowLeft');
+ await page.setInputFiles('#lipAudio',{name:'voix.wav',mimeType:'audio/wav',buffer:wav});
+ const sound=await page.waitForFunction(()=>/voix\.wav/.test(document.getElementById('cutStatus').textContent)&&globalThis.warlikeCutout.doc.mouth.keys.map(k=>k.f+':'+k.shape).join(' ')).then(h=>h.jsonValue());
+ assert.ok(/^0:rest 12:A 24:rest/.test(sound),'the mouth opens while the sound is loud: '+sound);
+ await page.screenshot({path:path.join(out,'cutout.png')});
+ await page.keyboard.press('Control+z');
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.mouth.keys.map(k=>k.shape).join(' ')),'MBP A MBP A rest','Ctrl+Z gives back the text lipsync');
+ await page.keyboard.press('Control+y');
+ await page.reload();await page.waitForSelector('body[data-ready="true"]');await page.click('#modeCut');
+ const cutBack=await page.waitForFunction(()=>{const d=globalThis.warlikeCutout?.doc;return d?{parts:d.parts.length,mouth:d.mouth.keys.length,arm:d.tracks[d.parts.find(p=>p.name==='Bras droit').id]?.rot?.length}:null}).then(h=>h.jsonValue());
+ assert.deepEqual(cutBack,{parts:13,mouth:3,arm:2},'the puppet work is back after a reload');
+ report.checks.push(`Pantin 2D: arm picked on the scene and turned (keys ${JSON.stringify(turn.keys)}, ${turn.mid}° at frame 7), torso moved and the arm follows, lipsync text « papa » (${mouthKeys}, teeth ${open}), lipsync from a WAV (${sound}), Ctrl+Z / Ctrl+Y, work back after reload`);
  await page.click('#mode3d');
  // 6. Phone layout.
  const phone=await browser.newPage({viewport:{width:390,height:844}});await phone.goto(url);await phone.waitForSelector('body[data-ready="true"]');
