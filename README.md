@@ -1,8 +1,13 @@
 # WarLike ANIMATED
 
-Studio d'animation dans le navigateur, pour **WarLike Engine** et le **WarLike Store**.
+Studio d'animation dans le navigateur, en 2D et en 3D. Il vise :
+- les **dessins animés** (cartoon, anime) ;
+- les **films avec effets visuels (VFX)** ;
+- les **animations de jeux** pour **WarLike Engine**, publiables dans le **WarLike Store**.
 
-Il crée et modifie les animations de personnages 3D (squelettes). Il exporte un GLB standard qui contient tous ses clips, accompagné de la fiche qui permet au WarLike Store de l'afficher et de l'installer. Les animations 2D (sprites) viendront ensuite.
+C'est un outil de création : il fournit le dessin, la pose, la timeline, les caméras, les effets et l'export. Il ne fournit pas d'histoires ni de personnages imposés. Les œuvres appartiennent à leurs auteurs.
+
+La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
 ## Ce que fait la version actuelle (WA.01)
 
@@ -55,10 +60,19 @@ Prévisualiser : `python -m http.server 8080 --directory dist`.
 
 ## Feuille de route
 
-| Lot | Contenu |
-|---|---|
-| WA.01 | Fondation : éditeur 3D de clips, export GLB et fiche Store, tests navigateur et CI |
-| WA.02 | Courbes : interpolation par clé (linéaire, constante, Bézier), éditeur de courbes |
-| WA.03 | Retarget : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) |
-| WA.04 | Animations 2D : feuilles de sprites, clips, export pour SpriteFrames et Animator 2D |
-| WA.05 | Publication directe dans le WarLike Store |
+Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigateur) sont verts.
+
+| Lot | Contenu | Usage |
+|---|---|---|
+| **WA.01** ✓ | Éditeur 3D de clips (os, clés, timeline, lecture), export GLB et fiche Store, tests navigateur et CI | Jeux, 3D |
+| WA.02 | Courbes d'animation : interpolation par clé (constante, linéaire, Bézier), éditeur de courbes, ease in / out | Tous |
+| WA.03 | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
+| WA.04 | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
+| WA.05 | **Scène et caméra** : plans, séquences, caméra 2D (pan, zoom, parallaxe multiplan) et 3D (focale, mouvements) | Films |
+| WA.06 | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
+| WA.07 | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
+| WA.08 | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
+| WA.09 | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |
+| WA.10 | Animations 2D pour les jeux : feuilles de sprites et clips pour SpriteFrames / Animator 2D de l'Engine | Jeux 2D |
+| WA.11 | Bibliothèque de projets, modèles de plans, styles (anime, cartoon) comme simples préréglages | Tous |
+| WA.12 | Publication directe dans le WarLike Store et WarLike Gaming | Diffusion |
