@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01)
+## Ce que fait la version actuelle (WA.01 – WA.02)
 
 | Étape | Dans l'interface |
 |---|---|
@@ -17,6 +17,7 @@ La version actuelle (WA.01) en pose la première brique, l'animation 3D de perso
 | Squelette | Liste des os (filtrable), squelette affiché, os sélectionné avec un gizmo de rotation |
 | Clips | Les clips du GLB sont listés et modifiables. Actions : **Nouveau**, **Dupliquer**, **Supprimer**, nom, durée, images par seconde |
 | Poser | Tourner l'os avec le gizmo ou en degrés (X, Y, Z), puis **Clé sur l'os** (K) ou **Clé sur tous les os** (Maj + K). La racine garde aussi sa position. |
+| Courbes | **Courbe après la clé** : linéaire, maintien (pas à pas, l'animation « en deux » de l'anime), accélère, ralentit, douce, ou Bézier personnalisée (x1, y1, x2, y2), avec aperçu. Vue **Courbes** : rotation de l'os en degrés (X rouge, Y vert, Z bleu). À l'export, les courbes non linéaires sont échantillonnées à chaque image. |
 | Timeline | Clés en losanges (en jaune : celles de l'os sélectionné), clic pour se déplacer, Alt + glisser pour déplacer une clé, clé précédente / suivante, **Lire** (Espace), boucle |
 | Garder | Enregistrement automatique dans le navigateur. **Reprendre le travail enregistré** après rechargement. Fichier projet `.animated.json` à enregistrer et rouvrir. |
 | Exporter | **Exporter le GLB** (le modèle au repos et tous ses clips), ou **Pack WarLike Store** : le GLB et `nom.store.json` |
@@ -65,7 +66,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | Lot | Contenu | Usage |
 |---|---|---|
 | **WA.01** ✓ | Éditeur 3D de clips (os, clés, timeline, lecture), export GLB et fiche Store, tests navigateur et CI | Jeux, 3D |
-| WA.02 | Courbes d'animation : interpolation par clé (constante, linéaire, Bézier), éditeur de courbes, ease in / out | Tous |
+| **WA.02** ✓ | Courbes d'animation : interpolation par clé (constante, linéaire, Bézier), éditeur de courbes, ease in / out | Tous |
 | WA.03 | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
 | WA.04 | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
 | WA.05 | **Scène et caméra** : plans, séquences, caméra 2D (pan, zoom, parallaxe multiplan) et 3D (focale, mouvements) | Films |

@@ -61,11 +61,44 @@ function slerp(a,b,t){
  const th=Math.acos(dot),s=Math.sin(th),wa=Math.sin((1-t)*th)/s,wb=Math.sin(t*th)/s;
  return [ax*wa+bx*wb,ay*wa+by*wb,az*wa+bz*wb,aw*wa+bw*wb];
 }
-/** The value of a bone property at a time (linear, quaternions slerped), or null without keys. */
+// ---- Interpolation (WA.02) ------------------------------------------------------------------------------------------
+// Each key says how the motion leaves it, up to the next key: `i` = linear (default), constant (hold the pose:
+// stepped animation, as in anime « on twos »), easeIn, easeOut, easeInOut, or bezier with `b`=[x1,y1,x2,y2]
+// (the same curve as CSS cubic-bezier). Missing `i` means linear: older projects play as before.
+export const INTERPOLATIONS=Object.freeze(['linear','constant','easeIn','easeOut','easeInOut','bezier']);
+const PRESETS={easeIn:[.42,0,1,1],easeOut:[0,0,.58,1],easeInOut:[.42,0,.58,1]};
+/** cubic-bezier(x1,y1,x2,y2)(u), solved for x by Newton then bisection. */
+export function cubicBezier([x1,y1,x2,y2],u){
+ if(u<=0)return 0;if(u>=1)return 1;
+ const bx=t=>3*x1*t*(1-t)**2+3*x2*t*t*(1-t)+t**3,by=t=>3*y1*t*(1-t)**2+3*y2*t*t*(1-t)+t**3,dx=t=>3*x1*(1-t)**2+6*(x2-x1)*t*(1-t)+3*(1-x2)*t*t;
+ let t=u;for(let n=0;n<8;n++){const e=bx(t)-u,d=dx(t);if(Math.abs(e)<1e-7)return by(t);if(Math.abs(d)<1e-6)break;t-=e/d}
+ let lo=0,hi=1;t=u;for(let n=0;n<40;n++){const x=bx(t);if(Math.abs(x-u)<1e-7)break;if(x<u)lo=t;else hi=t;t=(lo+hi)/2}
+ return by(t);
+}
+/** The eased progress (0..1) leaving key `k`. */
+export function ease(k,u){const i=k?.i||'linear';if(i==='constant')return 0;if(i==='linear')return u;if(i==='bezier')return cubicBezier(validHandles(k.b)?k.b:PRESETS.easeInOut,u);return PRESETS[i]?cubicBezier(PRESETS[i],u):u}
+const validHandles=b=>Array.isArray(b)&&b.length===4&&b.every(finite)&&b[0]>=0&&b[0]<=1&&b[2]>=0&&b[2]<=1;
+/** Sets how the motion leaves the keys of a bone at a time (every property, or one). Returns how many keys changed. */
+export function setInterpolation(clip,bone,time,interpolation,handles=null,property=null){
+ if(!INTERPOLATIONS.includes(interpolation))throw Error('Interpolation inconnue : '+interpolation);
+ if(interpolation==='bezier'&&!validHandles(handles))throw Error('Poignées de Bézier invalides (x entre 0 et 1).');
+ let changed=0;const track=clip.tracks[bone]||{};
+ for(const p of property?[property]:Object.keys(track))for(const k of track[p]||[])if(Math.abs(k.t-time)<EPSILON){
+  if(interpolation==='linear')delete k.i;else k.i=interpolation;
+  if(interpolation==='bezier')k.b=handles.map(Number);else delete k.b;changed++}
+ return changed;
+}
+/** The interpolation of a bone's keys at a time ('linear' when there is none or they differ, with `mixed`). */
+export function interpolationAt(clip,bone,time){
+ const found=Object.values(clip.tracks[bone]||{}).flatMap(keys=>keys.filter(k=>Math.abs(k.t-time)<EPSILON));
+ if(!found.length)return null;const kinds=new Set(found.map(k=>k.i||'linear'));
+ return {interpolation:[...kinds][0],mixed:kinds.size>1,handles:found.find(k=>k.b)?.b||null};
+}
+/** The value of a bone property at a time (eased, quaternions slerped), or null without keys. */
 export function sample(clip,bone,property,time){
  const keys=clip.tracks[bone]?.[property];if(!keys?.length)return null;
  if(time<=keys[0].t)return [...keys[0].v];if(time>=keys.at(-1).t)return [...keys.at(-1).v];
- const i=keys.findIndex(k=>k.t>time),a=keys[i-1],b=keys[i],u=(time-a.t)/(b.t-a.t);
+ const i=keys.findIndex(k=>k.t>time),a=keys[i-1],b=keys[i],u=ease(a,(time-a.t)/(b.t-a.t));
  return property==='rotation'?slerp(a.v,b.v,u):a.v.map((x,j)=>x+(b.v[j]-x)*u);
 }
 
@@ -74,7 +107,15 @@ export function trackDescriptors(clip){
  const out=[];
  for(const [bone,track] of Object.entries(clip.tracks))for(const [property,keys] of Object.entries(track)){
   if(!keys.length)continue;
-  out.push({name:bone+'.'+(property==='rotation'?'quaternion':property),type:property==='rotation'?'quaternion':'vector',times:keys.map(k=>k.t),values:keys.flatMap(k=>k.v)});
+  const name=bone+'.'+(property==='rotation'?'quaternion':property),type=property==='rotation'?'quaternion':'vector';
+  // Linear everywhere: the keys themselves. Otherwise the curve is baked: a sample per frame and at every
+  // key, plus the held value just before a key that follows a constant one (players and glTF are linear).
+  if(keys.every(k=>!k.i||k.i==='linear')){out.push({name,type,times:keys.map(k=>k.t),values:keys.flatMap(k=>k.v)});continue}
+  const times=new Set(keys.map(k=>k.t)),step=1/clip.fps;
+  for(let t=keys[0].t;t<keys.at(-1).t;t+=step)times.add(round(t));
+  for(let n=0;n+1<keys.length;n++)if(keys[n].i==='constant')times.add(round(keys[n+1].t-1e-4));
+  const sorted=[...times].filter(t=>t>=keys[0].t-EPSILON&&t<=keys.at(-1).t+EPSILON).sort((a,b)=>a-b);
+  out.push({name,type,times:sorted,values:sorted.flatMap(t=>sample(clip,bone,property,t))});
  }
  return out;
 }
@@ -98,7 +139,7 @@ export function readProject(value){
  const clips=[];
  for(const c of value.clips.slice(0,64)){
   const clip=createClip(c?.name,{duration:c?.duration,fps:c?.fps});
-  for(const [bone,track] of Object.entries(c?.tracks||{}))for(const [p,keys] of Object.entries(track||{}))if(PROPERTIES[p]&&Array.isArray(keys))for(const k of keys)try{setKey(clip,bone,p,k.t,k.v)}catch{}
+  for(const [bone,track] of Object.entries(c?.tracks||{}))for(const [p,keys] of Object.entries(track||{}))if(PROPERTIES[p]&&Array.isArray(keys))for(const k of keys)try{const t=setKey(clip,bone,p,k.t,k.v);if(INTERPOLATIONS.includes(k.i)&&k.i!=='linear')try{setInterpolation(clip,bone,t,k.i,k.b,p)}catch{}}catch{}
   clip.name=uniqueClipName(clips,clip.name);clips.push(clip);
  }
  return {model:String(value.model||''),clips};

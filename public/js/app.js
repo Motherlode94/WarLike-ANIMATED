@@ -5,7 +5,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
-import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject} from './clip-model.js';
+import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject,sample,ease,setInterpolation,interpolationAt} from './clip-model.js';
 import {storeEntry,storeManifest,normalizedSize,STORE_CATEGORIES} from './store-manifest.js';
 
 const $=id=>document.getElementById(id);
@@ -132,10 +132,47 @@ function drawTimeline(){
  const x=t=>pad+t/app.clip.duration*(w-2*pad),frames=Math.round(app.clip.duration*app.clip.fps);
  g.strokeStyle='#2b3341';g.lineWidth=1;for(let f=0;f<=frames;f++){const xx=x(f/app.clip.fps);g.beginPath();g.moveTo(xx,h*(f%app.clip.fps===0?.15:.55));g.lineTo(xx,h);g.stroke()}
  g.fillStyle='#8a96a8';g.font=10*k+'px system-ui';for(let s=0;s<=app.clip.duration+1e-6;s+=Math.max(.5,Math.ceil(app.clip.duration/10*2)/2))g.fillText(s.toFixed(1)+' s',x(s)+3*k,11*k);
- for(const t of keyTimes(app.clip))drawKey(g,x(t),h*.68,4*k,'#566275');
- if(app.bone)for(const t of keyTimes(app.clip,app.bone.name))drawKey(g,x(t),h*.68,6*k,'#ffcf4a');
+ const curves=$('curveView').checked&&drawCurves(g,w,h,x);
+ if(!curves){for(const t of keyTimes(app.clip))drawKey(g,x(t),h*.68,4*k,'#566275');
+ if(app.bone)for(const t of keyTimes(app.clip,app.bone.name))drawKey(g,x(t),h*.68,6*k,'#ffcf4a')}
  g.strokeStyle='#5be3a0';g.lineWidth=2*k;g.beginPath();g.moveTo(x(app.time),0);g.lineTo(x(app.time),h);g.stroke();
+ showInterpolation();
  $('timeLabel').textContent=app.time.toFixed(2)+' / '+app.clip.duration.toFixed(2)+' s · image '+Math.round(app.time*app.clip.fps);
+}
+// ---- Curves (WA.02): how the motion leaves a key, and the rotation curves of the selected bone -----------------------
+const handles=()=>['bx1','by1','bx2','by2'].map(id=>Number($(id).value));
+function drawEase(){
+ const c=$('easePreview'),g=c.getContext('2d'),w=c.width,h=c.height,i=$('interpolation').value,k={i,b:i==='bezier'?handles():null};
+ g.fillStyle='#10141b';g.fillRect(0,0,w,h);g.strokeStyle='#2b3341';g.strokeRect(10,10,w-20,h-20);g.strokeStyle='#bbf45b';g.lineWidth=2;g.beginPath();
+ for(let n=0;n<=60;n++){const u=n/60;let v;try{v=ease(k,u)}catch{v=u}const x=10+u*(w-20),y=h-10-v*(h-20);n?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+}
+function showInterpolation(){
+ const found=app.clip&&app.bone?interpolationAt(app.clip,app.bone.name,snapped(app.time)):null;
+ $('interpolation').disabled=$('interpBone').disabled=$('interpAll').disabled=!found&&!app.clip;
+ if(found&&document.activeElement!==$('interpolation')){$('interpolation').value=found.interpolation;if(found.handles)['bx1','by1','bx2','by2'].forEach((id,n)=>$(id).value=String(found.handles[n]))}
+ $('bezierRow').hidden=$('interpolation').value!=='bezier';drawEase();
+}
+function applyInterpolation(all){
+ if(!app.clip)return;const t=snapped(app.time),i=$('interpolation').value;let changed=0;
+ try{for(const b of all?app.bones:app.bone?[app.bone]:[])changed+=setInterpolation(app.clip,b.name,t,i,i==='bezier'?handles():null)}catch(e){status(e.message);return}
+ status(changed?changed+' clé(s) : courbe « '+$('interpolation').selectedOptions[0].text+' »':'Aucune clé à cet instant : pose d’abord une clé.');poseAt(app.time);drawTimeline();save();
+}
+$('interpolation').onchange=()=>{$('bezierRow').hidden=$('interpolation').value!=='bezier';drawEase()};
+for(const id of ['bx1','by1','bx2','by2'])$(id).oninput=drawEase;
+$('interpBone').onclick=()=>applyInterpolation(false);$('interpAll').onclick=()=>applyInterpolation(true);
+$('curveView').onchange=drawTimeline;
+// Euler angles of a quaternion (XYZ order), in degrees: what the curve view draws.
+function eulerDeg(q){const e=new THREE.Euler().setFromQuaternion(new THREE.Quaternion(...q),'XYZ');return [e.x,e.y,e.z].map(v=>v*DEG)}
+function drawCurves(g,w,h,x){
+ const bone=app.bone?.name;if(!bone||!app.clip.tracks[bone]?.rotation)return false;
+ const frames=Math.max(2,Math.round(app.clip.duration*app.clip.fps)),series=[[],[],[]];
+ for(let f=0;f<=frames;f++){const t=f/frames*app.clip.duration,v=eulerDeg(sample(app.clip,bone,'rotation',t));v.forEach((a,n)=>series[n].push([t,a]))}
+ // Unwrap ±180° jumps so a turn reads as one curve.
+ for(const s of series)for(let n=1;n<s.length;n++){while(s[n][1]-s[n-1][1]>180)s[n][1]-=360;while(s[n][1]-s[n-1][1]<-180)s[n][1]+=360}
+ const all=series.flat().map(p=>p[1]),lo=Math.min(...all)-5,hi=Math.max(...all)+5,y=v=>h-8-(v-lo)/(hi-lo)*(h-24);
+ ['#ff6b6b','#5be3a0','#6aa7ff'].forEach((color,n)=>{g.strokeStyle=color;g.lineWidth=1.5*devicePixelRatio;g.beginPath();series[n].forEach(([t,v],i)=>i?g.lineTo(x(t),y(v)):g.moveTo(x(t),y(v)));g.stroke()});
+ for(const t of keyTimes(app.clip,bone)){const v=eulerDeg(sample(app.clip,bone,'rotation',t));v.forEach((a,n)=>drawKey(g,x(t),y(series[n].reduce((best,p)=>Math.abs(p[0]-t)<Math.abs(best[0]-t)?p:best)[1]),4*devicePixelRatio,'#ffcf4a'))}
+ return true;
 }
 function drawKey(g,x,y,r,color){g.fillStyle=color;g.beginPath();g.moveTo(x,y-r);g.lineTo(x+r,y);g.lineTo(x,y+r);g.lineTo(x-r,y);g.closePath();g.fill()}
 new ResizeObserver(drawTimeline).observe(timeline);
@@ -176,7 +213,7 @@ view.ondrop=async e=>{e.preventDefault();const file=[...e.dataTransfer.files].fi
 $('sample').onclick=async()=>{try{await loadModel(await (await fetch('./samples/alien.glb')).arrayBuffer(),'alien.glb')}catch(e){status('Exemple indisponible : '+e.message)}};
 $('showSkeleton').onchange=()=>{if(skeletonHelper)skeletonHelper.visible=$('showSkeleton').checked};
 addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;if(e.key===' '){e.preventDefault();$('play').click()}else if(e.key==='k'||e.key==='K')addKey(e.shiftKey);else if(e.key===','||e.key==='ArrowLeft')setTime(app.time-1/(app.clip?.fps||30));else if(e.key==='.'||e.key==='ArrowRight')setTime(app.time+1/(app.clip?.fps||30))});
-app.loadModel=loadModel;app.setTime=setTime;app.selectBone=name=>selectBone(app.bones.find(b=>b.name===name)||null);app.addKey=addKey;app.selectClip=i=>selectClip(app.clips[i]);
+app.loadModel=loadModel;app.setTime=setTime;app.selectBone=name=>selectBone(app.bones.find(b=>b.name===name)||null);app.addKey=addKey;app.selectClip=i=>selectClip(app.clips[i]);app.applyInterpolation=applyInterpolation;
 // The clips are saved in this browser after each change. Opening a model keeps the previous work aside:
 // « Reprendre le travail enregistré » puts those clips back on the open model.
 function savedWork(){try{return readProject(JSON.parse(localStorage.getItem(PROJECT_KEY)||'null'))}catch{return null}}

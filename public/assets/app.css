@@ -23,3 +23,5 @@ label.check{flex-direction:row;align-items:center;gap:6px}
 .bone-name{margin:0;font-weight:600}.modified{margin:0;color:#ffcf4a}.time{font-variant-numeric:tabular-nums}.hint{color:var(--muted);margin-left:auto}
 @media(max-width:900px){.layout{grid-template-columns:1fr;grid-template-rows:auto 50vh auto 150px;height:auto}.bones,.side,.timeline-panel{grid-row:auto;grid-column:auto}.bones{max-height:220px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+.ease-preview{width:100%;height:auto;background:#10141b;border:1px solid var(--line);border-radius:6px}
+[hidden]{display:none!important}

@@ -43,6 +43,14 @@
   <p id="modified" class="modified" hidden>Pose modifiée, pas encore enregistrée en clé.</p>
   <div class="row"><button id="keyBone" type="button" title="K">Clé sur l'os</button><button id="keyAll" type="button" title="Maj + K">Clé sur tous les os</button></div>
   <div class="row"><button id="keyPrev" type="button" aria-label="Clé précédente">◀ Clé</button><button id="keyNext" type="button" aria-label="Clé suivante">Clé ▶</button><button id="keyDelete" type="button">Supprimer la clé</button></div>
+  <h2>Courbe après la clé</h2>
+  <select id="interpolation" aria-label="Courbe après la clé">
+   <option value="linear">Linéaire</option><option value="constant">Maintien (pas à pas)</option><option value="easeIn">Accélère (ease in)</option>
+   <option value="easeOut">Ralentit (ease out)</option><option value="easeInOut">Douce (ease in-out)</option><option value="bezier">Bézier personnalisée</option>
+  </select>
+  <div id="bezierRow" class="row" hidden><label>x1 <input id="bx1" type="number" min="0" max="1" step="0.05" value="0.42"></label><label>y1 <input id="by1" type="number" step="0.05" value="0"></label><label>x2 <input id="bx2" type="number" min="0" max="1" step="0.05" value="0.58"></label><label>y2 <input id="by2" type="number" step="0.05" value="1"></label></div>
+  <canvas id="easePreview" class="ease-preview" width="240" height="90" aria-label="Aperçu de la courbe"></canvas>
+  <div class="row"><button id="interpBone" type="button">Sur l'os sélectionné</button><button id="interpAll" type="button">Sur tous les os à cet instant</button></div>
   <label class="check"><input id="autoKey" type="checkbox"> Clé automatique en tournant un os</label>
   <label class="check"><input id="keyPosition" type="checkbox"> Enregistrer aussi la position (la racine l'est toujours)</label>
   <h2>WarLike Store</h2>
@@ -53,7 +61,7 @@
   <div class="row"><button id="exportGlb" type="button">Exporter le GLB</button><button id="exportStore" type="button" class="primary">Pack WarLike Store</button></div>
  </aside>
  <section class="timeline-panel" aria-label="Timeline">
-  <div class="row transport"><button id="play" type="button" aria-pressed="false">▶ Lire</button><label class="check"><input id="loop" type="checkbox" checked> Boucle</label><span id="timeLabel" class="time"></span>
+  <div class="row transport"><button id="play" type="button" aria-pressed="false">▶ Lire</button><label class="check"><input id="loop" type="checkbox" checked> Boucle</label><label class="check" title="Rotation de l'os sélectionné en degrés : X rouge, Y vert, Z bleu"><input id="curveView" type="checkbox"> Courbes</label><span id="timeLabel" class="time"></span>
    <small class="hint">Espace : lire · K : clé · ← → : image · clic : aller à · Alt + glisser une clé : la déplacer</small></div>
   <canvas id="timeline" class="timeline" aria-label="Timeline du clip (clés en losanges)"></canvas>
  </section>

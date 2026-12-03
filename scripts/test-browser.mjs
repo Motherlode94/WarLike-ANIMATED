@@ -44,6 +44,15 @@ try{
  const [z0,z5,z1]=[await z(0),await z(.5),await z(1)];
  assert.ok(Math.abs(z5)<Math.abs(z0)&&Math.abs(z5)<Math.abs(z1)&&Math.sign(z0)!==Math.sign(z1),`interpolated: ${z0}° → ${z5}° → ${z1}°`);
  report.checks.push(`Clip « Salut »: ${bone} keyed at 0 s and 1 s; the pose goes ${z0}° → ${z5}° → ${z1}°`);
+ // WA.02: the curve leaving the first key. Maintien (stepped) holds the pose; Accélère (ease in) starts slowly.
+ await page.evaluate(()=>globalThis.warlikeAnimated.setTime(0));
+ await page.selectOption('#interpolation','constant');await page.click('#interpBone');
+ const held=await z(.5);assert.equal(held,z0,'stepped: the pose is held until the next key ('+held+'°)');
+ await page.evaluate(()=>globalThis.warlikeAnimated.setTime(0));await page.selectOption('#interpolation','easeIn');await page.click('#interpBone');
+ const eased=await z(.25);assert.ok(eased>z0/2+5,'ease in: still close to the start at a quarter ('+eased+'° vs linear '+(z0/2)+'°)');
+ await page.check('#curveView');await page.evaluate(()=>globalThis.warlikeAnimated.setTime(.25));
+ await page.screenshot({path:path.join(out,'curves.png')});
+ report.checks.push(`Curves: « Maintien » held ${held}° at 0.5 s; « Accélère » gives ${eased}° at 0.25 s (linear ${z0/2}°); curve view drawn`);
  // 3. Play.
  await page.evaluate(()=>globalThis.warlikeAnimated.setTime(0));await page.click('#play');await page.waitForTimeout(400);
  const playing=await page.evaluate(()=>({playing:globalThis.warlikeAnimated.playing,time:globalThis.warlikeAnimated.time}));
@@ -58,10 +67,11 @@ try{
   const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');const gltf=await new GLTFLoader().parseAsync(glb,'');
   const digest=[...new Uint8Array(await crypto.subtle.digest('SHA-256',glb))].map(b=>b.toString(16).padStart(2,'0')).join('');
   const salut=gltf.animations.find(c=>c.name==='Salut');
-  return {bytes:glb.byteLength,entry,clips:gltf.animations.map(c=>c.name),salutTracks:salut?.tracks.map(t=>t.name)||[],digest,bones:(()=>{let n=0;gltf.scene.traverse(o=>{if(o.isBone)n++});return n})()};
+  return {bytes:glb.byteLength,entry,clips:gltf.animations.map(c=>c.name),salutTracks:salut?.tracks.map(t=>t.name)||[],salutFrames:salut?.tracks[0]?.times.length||0,digest,bones:(()=>{let n=0;gltf.scene.traverse(o=>{if(o.isBone)n++});return n})()};
  });
  assert.deepEqual(exported.clips,loaded.clips.concat('Salut'),'every clip exported');
  assert.ok(exported.salutTracks.includes(bone+'.quaternion'),'the new clip carries its track: '+exported.salutTracks);
+ assert.ok(exported.salutFrames>2,'the eased curve is baked into the exported track ('+exported.salutFrames+' samples)');
  assert.equal(exported.bones,loaded.bones);assert.equal(exported.entry.sha256,exported.digest);assert.equal(exported.entry.bytes,exported.bytes);
  assert.deepEqual(exported.entry.animationClips,exported.clips);assert.equal(exported.entry.shape,'glb');assert.equal(exported.entry.name,'Alien qui salue');
  await writeFile(path.join(out,'exported.glb'),Buffer.from(await page.evaluate(async()=>[...new Uint8Array((await globalThis.warlikeAnimated.exportGlb()))].join(',')).then(s=>Uint8Array.from(s.split(',').map(Number)))));

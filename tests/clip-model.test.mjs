@@ -57,3 +57,26 @@ test('page: language, landmarks, import map hashed in the CSP by the build', asy
  const build=await readFile(new URL('../scripts/build.mjs',import.meta.url),'utf8');
  assert.match(build,/sha256-/);assert.doesNotMatch(build,/unsafe-inline/);
 });
+
+import {cubicBezier,ease,setInterpolation,interpolationAt,INTERPOLATIONS} from '../public/js/clip-model.js';
+test('WA.02 curves: easing presets, cubic-bezier, constant (stepped), per key', () => {
+ assert.equal(cubicBezier([0,0,1,1],.3).toFixed(6),'0.300000');
+ assert.ok(cubicBezier([.42,0,1,1],.5)<.5&&cubicBezier([0,0,.58,1],.5)>.5,'ease in slow at first, ease out fast');
+ const c=createClip('T',{duration:2,fps:10});setKey(c,'B','position',0,[0,0,0]);setKey(c,'B','position',1,[10,0,0]);setKey(c,'B','position',2,[0,0,0]);
+ assert.equal(sample(c,'B','position',.25)[0],2.5,'linear by default');
+ assert.equal(setInterpolation(c,'B',0,'easeIn'),1);assert.ok(sample(c,'B','position',.25)[0]<2.5);
+ setInterpolation(c,'B',0,'constant');assert.equal(sample(c,'B','position',.99)[0],0,'held until the next key');assert.equal(sample(c,'B','position',1)[0],10);
+ setInterpolation(c,'B',1,'bezier',[.1,.9,.2,1]);assert.ok(sample(c,'B','position',1.2)[0]<6,'overshooting start fast');
+ assert.deepEqual(interpolationAt(c,'B',1),{interpolation:'bezier',mixed:false,handles:[.1,.9,.2,1]});
+ assert.throws(()=>setInterpolation(c,'B',0,'bezier',[2,0,0,1]),/Bézier/);assert.throws(()=>setInterpolation(c,'B',0,'wobble'),/inconnue/);
+ assert.deepEqual(INTERPOLATIONS.slice(0,2),['linear','constant']);
+});
+
+test('WA.02 export: non-linear curves are baked per frame, the constant hold is exact', () => {
+ const c=createClip('T',{duration:1,fps:10});setKey(c,'B','position',0,[0,0,0]);setKey(c,'B','position',1,[10,0,0]);
+ assert.deepEqual(trackDescriptors(c)[0].times,[0,1],'linear: just the keys');
+ setInterpolation(c,'B',0,'constant');const d=trackDescriptors(c)[0];
+ const at=t=>d.values[d.times.findIndex(x=>Math.abs(x-t)<1e-6)*3];
+ assert.equal(at(.9999),0);assert.equal(at(1),10);assert.ok(d.times.length>=11);
+ const p=readProject(JSON.parse(JSON.stringify(projectData({clips:[c]}))));assert.equal(p.clips[0].tracks.B.position[0].i,'constant','kept in the project file');
+});
