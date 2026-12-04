@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCutout,addPart,setParent,removePart,setKey,keyPart,keyFrames,removeKeys,setInterpolation,editProp,poseOf,worldMatrices,apply,hitTest,movePivot,
- setFrames,mouthAt,setMouth,textToMouths,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,readCutout,CUTOUT_SCHEMA} from '../public/js/cutout-model.js';
+ setFrames,mouthAt,setMouth,textToMouths,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,addSampleSet,readCutout,CUTOUT_SCHEMA,
+ ensureCamera,viewMatrix,addShot,removeShot,shotAt} from '../public/js/cutout-model.js';
 
 const near=(a,b,e=1e-6)=>assert.ok(Math.abs(a-b)<e,a+' ≈ '+b);
 const at=(doc,id,frame,p=[0,0])=>apply(worldMatrices(doc,frame).get(id),p);
@@ -59,4 +60,41 @@ test('cut-out file: round trip, checked values, broken parents cut', () => {
  const bad=JSON.parse(JSON.stringify(d));bad.parts[0].parent=bad.parts[1].id;bad.parts[0].kind='laser';bad.parts[1].image='javascript:alert(1)';bad.tracks[arm.id].rot[0].v='NaN';
  const r=readCutout(bad);assert.equal(r.parts.length,d.parts.length-1);assert.ok(r.parts.every(p=>!p.image));
  assert.equal(r.tracks[arm.id].rot.length,1);assert.equal(r.schema,CUTOUT_SCHEMA);
+});
+
+test('camera (WA.05): pan, zoom, roll, multiplane parallax, picking through the camera', () => {
+ const d=createCutout({width:1000,height:500,frames:50});const cam=ensureCamera(d);assert.equal(ensureCamera(d),cam,'one camera');
+ const near2=(a,b)=>{near(a[0],b[0]);near(a[1],b[1])};
+ near2(apply(viewMatrix(d,0),[123,45]),[123,45]);
+ cam.sx=2;near2(apply(viewMatrix(d,0),[500,250]),[500,250]);near2(apply(viewMatrix(d,0),[600,250]),[700,250]);
+ cam.sx=1;cam.x=600;near2(apply(viewMatrix(d,0),[600,250]),[500,250]);
+ near2(apply(viewMatrix(d,0,0),[600,250]),[600,250]);near2(apply(viewMatrix(d,0,.5),[600,250]),[550,250]);
+ cam.x=500;cam.rot=90;near2(apply(viewMatrix(d,0),[600,250]),[500,150]);cam.rot=0;
+ const sky=addPart(d,{name:'Ciel',w:100,h:100,x:100,y:100,parallax:0}),hero=addPart(d,{name:'Héros',w:100,h:100,x:100,y:100});
+ cam.x=700;
+ assert.equal(hitTest(d,0,[100,100],{view:true})?.id,sky.id,'the sky stays on screen');
+ assert.equal(hitTest(d,0,[100,100])?.id,hero.id,'without the camera, the sheet as it is');
+ assert.equal(hitTest(d,0,[-100,100],{view:true})?.id,hero.id,'the hero went left, off screen');near2(apply(worldMatrices(d,0,{view:true}).get(hero.id),[0,0]),[-100,100]);
+ assert.throws(()=>setParent(d,hero.id,cam.id),/caméra/);assert.throws(()=>addPart(d,{parent:cam.id}),/caméra/);
+});
+
+test('shots (WA.05): a new shot is a cut, camera keys never cross it', () => {
+ const d=createCutout({frames:48});const cam=ensureCamera(d);
+ setKey(d,cam.id,'x',0,0);setKey(d,cam.id,'x',20,200);setKey(d,cam.id,'x',24,1000);setKey(d,cam.id,'x',40,1400);
+ near(poseOf(d,cam.id,22).x,600,1e-9);
+ addShot(d,24,'Gros plan');assert.deepEqual(d.shots.map(s=>s.f),[0,24]);assert.deepEqual(shotAt(d,30),{index:1,f:24,end:47,name:'Gros plan'});
+ near(poseOf(d,cam.id,22).x,200);near(poseOf(d,cam.id,23).x,200);near(poseOf(d,cam.id,24).x,1000);near(poseOf(d,cam.id,32).x,1200);
+ addShot(d,44);near(poseOf(d,cam.id,46).x,1400,1e-9);
+ assert.equal(removeShot(d,0),false,'the first shot stays');assert.equal(removeShot(d,24),true);near(poseOf(d,cam.id,22).x,600);
+ setFrames(d,40);assert.deepEqual(d.shots.map(s=>s.f),[0]);
+});
+
+test('cut-out file (WA.05): camera, shots and parallax round trip; WA.04 files still open', () => {
+ const d=createCutout();addSampleSet(d);addSamplePuppet(d);const cam=ensureCamera(d);setKey(d,cam.id,'sx',10,1.5);addShot(d,12,'Plan 2');
+ const back=readCutout(JSON.parse(JSON.stringify(d)));assert.deepEqual(back,d);
+ assert.deepEqual(back.parts.filter(p=>p.parallax!==1).map(p=>[p.name,p.parallax]),[['Ciel',0],['Collines',.4],['Buisson',1.6]]);
+ const old=JSON.parse(JSON.stringify(d));delete old.shots;old.parts=old.parts.filter(p=>p.kind!=='camera').map(({parallax,...p})=>p);delete old.tracks[cam.id];
+ const r=readCutout(old);assert.deepEqual(r.shots,[{f:0,name:'Plan 1'}]);assert.ok(r.parts.every(p=>p.parallax===1));assert.equal(r.parts.some(p=>p.kind==='camera'),false);
+ const twice=JSON.parse(JSON.stringify(d));twice.parts.push({...twice.parts.find(p=>p.kind==='camera'),id:'cam2'});twice.parts.find(p=>p.name==='Torse').parent=cam.id;
+ const t=readCutout(twice);assert.equal(t.parts.filter(p=>p.kind==='camera').length,1,'one camera only');assert.equal(t.parts.find(p=>p.name==='Torse').parent,null);
 });

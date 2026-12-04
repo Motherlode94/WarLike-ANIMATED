@@ -1,4 +1,4 @@
-// WarLike ANIMATED — 2D cut-out (puppet) animation, pure data (WA.04). No DOM: the workspace draws and edits it.
+// WarLike ANIMATED — 2D cut-out (puppet) animation, pure data (WA.04; camera, multiplane parallax and shots: WA.05). No DOM: the workspace draws and edits it.
 // A puppet is a tree of parts (rectangle, ellipse, image or mouth). Each part turns around its pivot; children
 // follow their parent (2D bones, forward kinematics). Properties x, y, rot (degrees), sx, sy get keys on frames,
 // eased like the 3D clips (same `i` / `b` per key). The mouth part changes shape over time (lipsync): from text, from
@@ -7,7 +7,7 @@ import {ease,INTERPOLATIONS} from './clip-model.js';
 
 export const CUTOUT_SCHEMA='warlike.animated.cutout.v1';
 export const PROPS=Object.freeze(['x','y','rot','sx','sy']);
-export const KINDS=Object.freeze(['rect','ellipse','image','mouth']);
+export const KINDS=Object.freeze(['rect','ellipse','image','mouth','camera']);
 /** Mouth shapes (after Preston Blair): rest, MBP (closed lips), A (wide open), E, O, U, FV (teeth on lip), L (tongue). */
 export const MOUTHS=Object.freeze(['rest','MBP','A','E','O','U','FV','L']);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -17,17 +17,18 @@ let serial=0;const newId=p=>p+'-'+Date.now().toString(36)+'-'+(serial++).toStrin
 export function createCutout({width=1280,height=720,fps=24,frames=48,background='#ffffff'}={}){
  return {schema:CUTOUT_SCHEMA,width:clamp(Math.round(num(width,1280)),16,4096),height:clamp(Math.round(num(height,720)),16,4096),
   fps:clamp(Math.round(num(fps,24)),1,60),frames:clamp(Math.round(num(frames,48)),1,20000),background:/^#[0-9a-f]{6}$/i.test(background)?background:'#ffffff',
-  parts:[],tracks:{},mouth:{part:null,keys:[]}};
+  parts:[],tracks:{},mouth:{part:null,keys:[]},shots:[{f:0,name:'Plan 1'}]};
 }
 
 // ---- Parts --------------------------------------------------------------------------------------------------------
 /** Adds a part. `pivot` is a fraction of the size (0.5, 0.5 = centre); x, y are relative to the parent's pivot. */
-export function addPart(doc,{name,kind='rect',parent=null,w=100,h=100,color='#e2483d',radius=.2,image=null,pivot=[.5,.5],x=0,y=0,rot=0,sx=1,sy=1,z}={}){
- if(!KINDS.includes(kind))throw Error('Type de pièce inconnu : '+kind);
+export function addPart(doc,{name,kind='rect',parent=null,w=100,h=100,color='#e2483d',radius=.2,image=null,pivot=[.5,.5],x=0,y=0,rot=0,sx=1,sy=1,z,parallax=1}={}){
+ if(!KINDS.includes(kind)||kind==='camera')throw Error('Type de pièce inconnu : '+kind);
+ if(parent!==null&&partById(doc,parent)?.kind==='camera')throw Error('La caméra ne porte pas de pièce.');
  if(parent!==null&&!doc.parts.some(p=>p.id===parent))throw Error('Parent introuvable.');
  const part={id:newId('part'),name:String(name||'Pièce '+(doc.parts.length+1)).slice(0,48),kind,parent,w:clamp(num(w,100),1,8192),h:clamp(num(h,100),1,8192),
   color:/^#[0-9a-f]{6}$/i.test(color)?color:'#e2483d',radius:clamp(num(radius,.2),0,.5),pivot:[num(pivot[0],.5),num(pivot[1],.5)],
-  x:num(x,0),y:num(y,0),rot:num(rot,0),sx:num(sx,1),sy:num(sy,1),z:num(z,doc.parts.length)};
+  x:num(x,0),y:num(y,0),rot:num(rot,0),sx:num(sx,1),sy:num(sy,1),z:num(z,doc.parts.length),parallax:clamp(num(parallax,1),0,5)};
  if(kind==='image'&&typeof image==='string'&&image.startsWith('data:image/'))part.image=image;
  if(kind==='mouth'){part.images={};if(!doc.mouth.part)doc.mouth.part=part.id}
  doc.parts.push(part);return part;
@@ -47,6 +48,7 @@ export function removePart(doc,id,frame=0){
 export function setParent(doc,id,parent,frame=0){
  const part=partById(doc,id);if(!part)throw Error('Pièce introuvable.');
  if(parent===id||(parent!==null&&(!partById(doc,parent)||isDescendant(doc,parent,id))))throw Error('Une pièce ne peut pas dépendre d’elle-même.');
+ if(part.kind==='camera'||(parent!==null&&partById(doc,parent).kind==='camera'))throw Error('La caméra reste seule : elle ne s’attache pas.');
  const world=worldMatrices(doc,frame),from=world.get(id),to=parent===null?IDENTITY:world.get(parent);
  const local=decompose(multiply(invert(to),from)),now=poseOf(doc,id,frame);
  part.parent=parent;
@@ -88,7 +90,36 @@ export function editProp(doc,id,prop,frame,value,{autoKey=false}={}){
 }
 /** Number of frames; keys past the end are dropped. */
 export function setFrames(doc,frames){doc.frames=clamp(Math.round(num(frames,doc.frames)),1,20000);
- for(const t of Object.values(doc.tracks))for(const p of Object.keys(t))t[p]=t[p].filter(k=>k.f<doc.frames);doc.mouth.keys=doc.mouth.keys.filter(k=>k.f<doc.frames)}
+ for(const t of Object.values(doc.tracks))for(const p of Object.keys(t))t[p]=t[p].filter(k=>k.f<doc.frames);doc.mouth.keys=doc.mouth.keys.filter(k=>k.f<doc.frames);cleanShots(doc)}
+
+// ---- Camera and shots (WA.05) -------------------------------------------------------------------------------------
+// The camera is a part of kind `camera` (never drawn): x, y = the point it looks at, rot = its roll, sx = zoom
+// (2 = twice as close). Its keys never cross a shot boundary: a new shot is a cut. Each root part has a parallax
+// (multiplane): 0 = fixed to the screen (sky), 0.5 = far decor, 1 = the scene, more than 1 = foreground.
+export const cameraOf=doc=>doc.parts.find(p=>p.kind==='camera')||null;
+/** The camera, created (centred, zoom 1) if the animation has none yet. */
+export function ensureCamera(doc){
+ let cam=cameraOf(doc);if(cam)return cam;
+ cam={id:newId('camera'),name:'Caméra',kind:'camera',parent:null,w:doc.width,h:doc.height,color:'#bbf45b',radius:0,pivot:[.5,.5],x:doc.width/2,y:doc.height/2,rot:0,sx:1,sy:1,z:1e6,parallax:1};
+ doc.parts.push(cam);return cam;
+}
+const cleanShots=doc=>{const seen=new Set();doc.shots=doc.shots.filter(s=>s.f<doc.frames&&!seen.has(s.f)&&seen.add(s.f)).sort((a,b)=>a.f-b.f);if(doc.shots[0]?.f!==0)doc.shots.unshift({f:0,name:'Plan 1'})};
+/** The shot at a frame: {index, f (first frame), end (last frame), name}. */
+export function shotAt(doc,frame){let i=0;for(let n=0;n<doc.shots.length;n++)if(doc.shots[n].f<=frame)i=n;const s=doc.shots[i];return {index:i,f:s.f,end:(doc.shots[i+1]?.f??doc.frames)-1,name:s.name}}
+/** Starts a new shot (a cut) at a frame. */
+export function addShot(doc,frame,name){const f=clamp(Math.round(num(frame,0)),0,doc.frames-1);const old=doc.shots.find(s=>s.f===f);
+ if(old){if(name)old.name=String(name).slice(0,48);return old}const shot={f,name:String(name||'Plan '+(doc.shots.length+1)).slice(0,48)};doc.shots.push(shot);cleanShots(doc);return shot}
+export function removeShot(doc,frame){if(frame===0)return false;const n=doc.shots.length;doc.shots=doc.shots.filter(s=>s.f!==frame);return doc.shots.length<n}
+/** Pose of the camera at frame for a part of parallax p. */
+function cameraPose(doc,frame,p=1){
+ const cam=cameraOf(doc);if(!cam)return null;const c=poseOf(doc,cam.id,frame),W=doc.width/2,H=doc.height/2;
+ return {x:W+(c.x-W)*p,y:H+(c.y-H)*p,rot:c.rot*p,zoom:Math.max(.05,1+(c.sx-1)*p)};
+}
+/** The view matrix (sheet → screen) of the camera at a frame, for a part of parallax p. */
+export function viewMatrix(doc,frame,p=1){
+ const c=cameraPose(doc,frame,p);if(!c)return IDENTITY;const r=-c.rot*Math.PI/180,cos=Math.cos(r)*c.zoom,sin=Math.sin(r)*c.zoom;
+ return multiply([cos,sin,-sin,cos,doc.width/2,doc.height/2],[1,0,0,1,-c.x,-c.y]);
+}
 
 // ---- Pose -----------------------------------------------------------------------------------------------------------
 function value(keys,rest,frame){
@@ -96,7 +127,10 @@ function value(keys,rest,frame){
  const i=keys.findIndex(k=>k.f>frame),a=keys[i-1],b=keys[i];return a.v+(b.v-a.v)*ease(a,(frame-a.f)/(b.f-a.f));
 }
 /** x, y, rot, sx, sy of a part at a (possibly fractional) frame. */
-export function poseOf(doc,id,frame){const part=partById(doc,id),t=doc.tracks[id]||{};return Object.fromEntries(PROPS.map(p=>[p,value(t[p],part[p],frame)]))}
+export function poseOf(doc,id,frame){const part=partById(doc,id);let t=doc.tracks[id]||{};
+ if(part.kind==='camera'&&doc.shots.length>1){const s=shotAt(doc,Math.floor(frame));t=Object.fromEntries(Object.entries(t).map(([p,keys])=>{const inside=keys.filter(k=>k.f>=s.f&&k.f<=s.end);
+  return [p,inside.length?inside:keys.filter(k=>k.f<s.f).slice(-1)]}))}
+ return Object.fromEntries(PROPS.map(p=>[p,value(t[p],part[p],frame)]))}
 // 2D affine matrices as [a,b,c,d,e,f] (the canvas setTransform order).
 export const IDENTITY=Object.freeze([1,0,0,1,0,0]);
 export const multiply=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];
@@ -105,17 +139,19 @@ export const apply=(m,[x,y])=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
 export function localMatrix({x,y,rot,sx,sy}){const r=rot*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return [c*sx,s*sx,-s*sy,c*sy,x,y]}
 function decompose([a,b,c,d,e,f]){const sx=Math.hypot(a,b),rot=Math.atan2(b,a)*180/Math.PI,sy=(a*d-b*c)/(sx||1e-12);return {x:e,y:f,rot,sx,sy}}
 /** World matrix of every part at a frame (origin = the part's pivot). */
-export function worldMatrices(doc,frame){
- const out=new Map(),visit=(id,depth)=>{if(out.has(id))return out.get(id);const part=partById(doc,id);
-  const parent=part.parent&&depth<1000?visit(part.parent,depth+1):IDENTITY,m=multiply(parent,localMatrix(poseOf(doc,id,frame)));out.set(id,m);return m};
+export function worldMatrices(doc,frame,{view=false}={}){
+ const out=new Map(),views=new Map(),visit=(id,depth)=>{if(out.has(id))return out.get(id);const part=partById(doc,id);
+  const plane=part.parallax??1;if(view&&!part.parent&&part.kind!=="camera"&&!views.has(plane))views.set(plane,viewMatrix(doc,frame,plane));
+  const root=view&&!part.parent&&part.kind!=='camera'?views.get(plane):IDENTITY;
+  const parent=part.parent&&depth<1000?visit(part.parent,depth+1):root,m=multiply(parent,localMatrix(poseOf(doc,id,frame)));out.set(id,m);return m};
  for(const p of doc.parts)visit(p.id,0);return out;
 }
 /** Parts in drawing order (z, then creation order). */
 export const drawOrder=doc=>doc.parts.map((p,i)=>[p,i]).sort((a,b)=>a[0].z-b[0].z||a[1]-b[1]).map(([p])=>p);
 /** The topmost part under a point of the sheet, or null. */
-export function hitTest(doc,frame,point){
- const world=worldMatrices(doc,frame);
- for(const part of drawOrder(doc).reverse()){
+export function hitTest(doc,frame,point,{view=false}={}){
+ const world=worldMatrices(doc,frame,{view});
+ for(const part of drawOrder(doc).reverse()){if(part.kind==='camera')continue;
   const [lx,ly]=apply(invert(world.get(part.id)),point),u=lx/part.w+part.pivot[0],v=ly/part.h+part.pivot[1];
   if(part.kind==='ellipse'||part.kind==='mouth'?(u-.5)**2+(v-.5)**2<=.25:u>=0&&u<=1&&v>=0&&v<=1)return part;
  }
@@ -189,6 +225,15 @@ export function addSamplePuppet(doc){
  return torso;
 }
 
+/** A simple multiplane set: sky fixed to the screen, far hills, a near ground and a bush in the foreground. */
+export function addSampleSet(doc){
+ const W=doc.width,H=doc.height,z=Math.min(0,...doc.parts.filter(p=>p.kind!=='camera').map(p=>p.z))-10;
+ addPart(doc,{name:'Ciel',w:W*1.6,h:H*1.6,color:'#9fd3f5',radius:0,x:W/2,y:H/2,z,parallax:0});
+ addPart(doc,{name:'Collines',kind:'ellipse',w:W*1.8,h:H*.7,color:'#7cc47f',x:W/2,y:H*.92,z:z+1,parallax:.4});
+ addPart(doc,{name:'Sol',w:W*2.4,h:H*.4,color:'#c9a46b',radius:0,x:W/2,y:H*.98,z:z+2,parallax:1});
+ return addPart(doc,{name:'Buisson',kind:'ellipse',w:W*.3,h:H*.22,color:'#2f7d3a',x:W*.15,y:H*.98,z:1000,parallax:1.6});
+}
+
 // ---- File -----------------------------------------------------------------------------------------------------------
 /** Reads a saved cut-out animation, checking every value; unknown fields are dropped, loops are cut. */
 export function readCutout(value){
@@ -198,15 +243,17 @@ export function readCutout(value){
   if(!p||typeof p.id!=='string'||ids.has(p.id)||!KINDS.includes(p.kind))continue;
   const part={id:p.id.slice(0,64),name:String(p.name||'Pièce').slice(0,48),kind:p.kind,parent:typeof p.parent==='string'?p.parent:null,
    w:clamp(num(p.w,100),1,8192),h:clamp(num(p.h,100),1,8192),color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#e2483d',radius:clamp(num(p.radius,.2),0,.5),
-   pivot:[num(p.pivot?.[0],.5),num(p.pivot?.[1],.5)],x:num(p.x,0),y:num(p.y,0),rot:num(p.rot,0),sx:num(p.sx,1),sy:num(p.sy,1),z:num(p.z,0)};
+   pivot:[num(p.pivot?.[0],.5),num(p.pivot?.[1],.5)],x:num(p.x,0),y:num(p.y,0),rot:num(p.rot,0),sx:num(p.sx,1),sy:num(p.sy,1),z:num(p.z,0),parallax:clamp(num(p.parallax,1),0,5)};
+  if(part.kind==='camera'){if(doc.parts.some(q=>q.kind==='camera'))continue;part.parent=null}
   if(part.kind==='image'&&typeof p.image==='string'&&p.image.startsWith('data:image/'))part.image=p.image;
   if(part.kind==='mouth'){part.images={};for(const m of MOUTHS){const src=p.images?.[m];if(typeof src==='string'&&src.startsWith('data:image/'))part.images[m]=src}}
   ids.add(part.id);doc.parts.push(part);
  }
- for(const part of doc.parts)if(part.parent&&(!ids.has(part.parent)||isDescendant(doc,part.parent,part.id)||part.parent===part.id))part.parent=null;
+ for(const part of doc.parts)if(part.parent&&(!ids.has(part.parent)||partById(doc,part.parent).kind==='camera'||isDescendant(doc,part.parent,part.id)||part.parent===part.id))part.parent=null;
  for(const [id,track] of Object.entries(value.tracks||{}))if(ids.has(id))for(const p of PROPS)for(const k of Array.isArray(track?.[p])?track[p]:[])
   if(Number.isFinite(Number(k?.f))&&Number.isFinite(Number(k?.v))){setKey(doc,id,p,k.f,k.v);const key=doc.tracks[id][p].find(x=>x.f===Math.round(k.f));
    if(INTERPOLATIONS.includes(k.i)&&k.i!=='linear')key.i=k.i;if(k.i==='bezier'&&Array.isArray(k.b)&&k.b.length===4&&k.b.every(Number.isFinite))key.b=k.b.slice()}
+ if(Array.isArray(value.shots)){doc.shots=[];for(const s of value.shots.slice(0,1000))if(Number.isFinite(Number(s?.f)))doc.shots.push({f:clamp(Math.round(Number(s.f)),0,doc.frames-1),name:String(s.name||'Plan').slice(0,48)});cleanShots(doc)}
  doc.mouth.part=ids.has(value.mouth?.part)&&partById(doc,value.mouth.part).kind==='mouth'?value.mouth.part:doc.parts.find(p=>p.kind==='mouth')?.id||null;
  for(const k of Array.isArray(value.mouth?.keys)?value.mouth.keys:[])if(MOUTHS.includes(k?.shape)&&Number.isFinite(Number(k.f)))setMouth(doc,k.f,k.shape);
  return doc;

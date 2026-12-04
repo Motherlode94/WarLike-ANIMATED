@@ -121,9 +121,9 @@ try{
  // 8. WA.04 — cut-out puppet: pick an arm on the scene, turn it (auto key) at two frames, the pose in between is
  // interpolated, move the torso, lipsync from text and from a sound, undo / redo, the work back after a reload.
  await page.click('#modeCut');await page.waitForFunction(()=>globalThis.warlikeCutout?.doc);
- assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.parts.length),13,'the example puppet is there');
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.parts.length),18,'the example set, puppet and camera are there');
  const cutPoint=(name,lx=0,ly=0)=>page.evaluate(async([name,lx,ly])=>{const {worldMatrices,apply}=await import('./js/cutout-model.js');const c=globalThis.warlikeCutout,p=c.doc.parts.find(p=>p.name===name);
-  const [x,y]=apply(worldMatrices(c.doc,c.frame).get(p.id),[lx*p.w,ly*p.h]),r=document.getElementById('cutCanvas').getBoundingClientRect();return {x:r.left+x/c.doc.width*r.width,y:r.top+y/c.doc.height*r.height}},[name,lx,ly]);
+  const [x,y]=apply(worldMatrices(c.doc,c.frame,{view:true}).get(p.id),[lx*p.w,ly*p.h]),r=document.getElementById('cutCanvas').getBoundingClientRect();return {x:r.left+x/c.doc.width*r.width,y:r.top+y/c.doc.height*r.height}},[name,lx,ly]);
  const dragCut=async(a,b)=>{await page.mouse.move(a.x,a.y);await page.mouse.down();for(let n=1;n<=10;n++)await page.mouse.move(a.x+(b.x-a.x)*n/10,a.y+(b.y-a.y)*n/10);await page.mouse.up()};
  const arm=await cutPoint('Bras droit',0,.6),pivot=await cutPoint('Bras droit');
  await page.mouse.click(arm.x,arm.y);
@@ -166,8 +166,28 @@ try{
  await page.keyboard.press('Control+y');
  await page.reload();await page.waitForSelector('body[data-ready="true"]');await page.click('#modeCut');
  const cutBack=await page.waitForFunction(()=>{const d=globalThis.warlikeCutout?.doc;return d?{parts:d.parts.length,mouth:d.mouth.keys.length,arm:d.tracks[d.parts.find(p=>p.name==='Bras droit').id]?.rot?.length}:null}).then(h=>h.jsonValue());
- assert.deepEqual(cutBack,{parts:13,mouth:3,arm:2},'the puppet work is back after a reload');
+ assert.deepEqual(cutBack,{parts:18,mouth:3,arm:2},'the puppet work is back after a reload');
  report.checks.push(`Pantin 2D: arm picked on the scene and turned (keys ${JSON.stringify(turn.keys)}, ${turn.mid}° at frame 7), torso moved and the arm follows, lipsync text « papa » (${mouthKeys}, teeth ${open}), lipsync from a WAV (${sound}), Ctrl+Z / Ctrl+Y, work back after reload`);
+ // 9. WA.05 — camera: zoom from the Inspector, pan by dragging through the camera (multiplane parallax), a new shot
+ // cuts the camera, the camera frame shows on the sheet.
+ await page.mouse.click(5,5);await page.keyboard.press('c');
+ assert.equal(await page.textContent('#cutSxLabel'),'Zoom');assert.equal(await page.isVisible('#cutParent'),false,'the camera is not attached');
+ const screen=async()=>{const out={};for(const n of ['Ciel','Collines','Torse'])out[n]=await cutPoint(n);return out};
+ const s0=await screen();
+ await page.fill('#cutSx','2');await page.dispatchEvent('#cutSx','change');
+ const s1=await screen(),stageBox=await page.locator('#cutCanvas').boundingBox(),mid={x:stageBox.x+stageBox.width/2,y:stageBox.y+stageBox.height/2};
+ assert.ok(Math.abs(s1.Ciel.x-s0.Ciel.x)<1&&Math.abs((s1.Torse.y-mid.y)-2*(s0.Torse.y-mid.y))<2,'zoom 2: the scene doubles around the centre, the sky stays: '+JSON.stringify([s0.Torse,s1.Torse]));
+ await page.click('[data-cut-tool="move"]');await dragCut({x:mid.x,y:mid.y+150},{x:mid.x+100,y:mid.y+150});
+ const s2=await screen(),pan={sky:Math.round(s2.Ciel.x-s1.Ciel.x),hills:Math.round(s2.Collines.x-s1.Collines.x),torso:Math.round(s2.Torse.x-s1.Torse.x)};
+ assert.ok(pan.sky===0&&Math.abs(pan.torso-100)<3&&pan.hills>20&&pan.hills<pan.torso,'the picture follows the hand, with parallax: '+JSON.stringify(pan));
+ const camKeys=await page.evaluate(()=>{const c=globalThis.warlikeCutout,cam=c.doc.parts.find(p=>p.kind==='camera');return Object.keys(c.doc.tracks[cam.id]||{}).sort().join(',')});
+ assert.equal(camKeys,'sx,x,y','the camera moves are keyed');
+ for(let n=0;n<12;n++)await page.keyboard.press('ArrowRight');
+ await page.click('#shotAdd');await page.fill('#shotName','Gros plan');await page.dispatchEvent('#shotName','change');
+ const shots=await page.evaluate(()=>globalThis.warlikeCutout.doc.shots.map(s=>s.f+':'+s.name).join(' | '));
+ assert.equal(shots,'0:Plan 1 | 12:Gros plan');
+ await page.click('#cutCamView');await page.screenshot({path:path.join(out,'camera.png')});await page.click('#cutCamView');
+ report.checks.push(`Caméra 2D: zoom 2 from the Inspector, pan by dragging (sky ${pan.sky} px, hills ${pan.hills} px, puppet ${pan.torso} px: parallax), keys ${camKeys}, shots « ${shots} », frame shown on the sheet`);
  await page.click('#mode3d');
  // 6. Phone layout.
  const phone=await browser.newPage({viewport:{width:390,height:844}});await phone.goto(url);await phone.waitForSelector('body[data-ready="true"]');

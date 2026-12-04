@@ -38,13 +38,14 @@ body:not(.mode-3d) .only-3d,body:not(.mode-2d) .only-2d,body:not(.mode-cut) .onl
 .strip{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}.thumb{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:3px;flex:none}
 .thumb canvas{height:44px;width:auto;max-width:100%;border-radius:3px;background:#fff}.thumb[aria-pressed=true]{border-color:var(--accent)}
 label.inline{flex-direction:row;align-items:center;gap:6px;white-space:nowrap}label.inline input{width:64px}
-.cut-layout{display:grid;grid-template-columns:240px 1fr 260px;grid-template-rows:1fr 150px;height:calc(100% - 52px);min-height:560px}
+.cut-layout{display:grid;grid-template-columns:240px 1fr 260px;grid-template-rows:1fr 180px;height:calc(100% - 52px);min-height:560px}
 .cut-tools{grid-row:1 / span 2;border-right:1px solid var(--line)}.cut-inspector{grid-row:1 / span 2;grid-column:3;border-left:1px solid var(--line)}
 .cut-layout .draw-timeline .timeline{flex:1;min-height:60px;width:100%}
 .parts{display:flex;flex-direction:column;gap:2px;max-height:240px;overflow:auto}.parts button{text-align:left;padding:3px 6px;border-color:transparent;background:none}
 .parts button[aria-selected=true]{background:#263142;border-color:var(--accent)}
 .mouths{display:grid;grid-template-columns:repeat(4,1fr);gap:3px}.mouths button{padding:2px;display:flex;flex-direction:column;align-items:center;font-size:11px}
 .mouths button[aria-pressed=true]{border-color:var(--accent)}.mouths canvas{width:40px;height:26px;background:#f6c89f;border-radius:4px}
+#cutFields.camera .not-camera{display:none!important}.shots label.inline input{width:170px}
 textarea{font:inherit;color:inherit;background:#1b212c;border:1px solid var(--line);border-radius:6px;padding:5px;resize:vertical;width:100%}
 @media(max-width:900px){.cut-layout{grid-template-columns:1fr;grid-template-rows:auto 55vh auto auto;height:auto}.cut-tools,.cut-inspector{grid-row:auto;grid-column:auto}
 .draw-layout{grid-template-columns:1fr;grid-template-rows:auto 55vh auto auto;height:auto}.draw-tools,.draw-layers,.draw-timeline{grid-row:auto;grid-column:auto}}

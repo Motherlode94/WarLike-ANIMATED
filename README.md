@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.04)
+## Ce que fait la version actuelle (WA.01 – WA.05)
 
 Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et **Pantin 2D**.
 
@@ -49,6 +49,9 @@ Entre deux clés, les rotations sont interpolées (slerp) et les positions de fa
 | Os 2D | Chaque pièce est **attachée** à une autre et tourne autour de son **pivot** : le bras entraîne l'avant-bras. Rattacher une pièce ou déplacer son pivot ne la fait pas bouger à l'écran. |
 | Animer | Sur la scène : clic pour choisir, glisser pour **Déplacer** (V), **Tourner** (R, Maj = pas de 15°) ou placer le **Pivot** (P). Inspecteur : position, rotation, échelle, taille, pivot, couleur, profondeur. **Clé automatique** ou **Clé sur l'image** (K), mouvement après la clé (linéaire, maintien, accélère, ralentit). |
 | Bouche | 8 formes (repos, M B P, A, E I, O, OU U, F V, L T D), une image par forme possible. **Depuis le texte** : la phrase devient des formes de bouche au rythme choisi. **Depuis un son** : la bouche s'ouvre selon le volume de la voix. Ou forme choisie à la main sur l'image courante. |
+| Décors | **Décor (image)** placé derrière, ou **Décor exemple** (ciel, collines, sol, buisson). Chaque pièce racine a un **multiplan** : 0 = fixe à l'écran (ciel), 0,5 = lointain, 1 = scène, plus de 1 = premier plan. |
+| Caméra | **🎥 Caméra** dans la liste (C) : X, Y, **Zoom**, rotation, avec clés. Glisser sur la scène la déplace (l'image suit la main, les plans bougent à des vitesses différentes) ; **Tourner** la fait pivoter. **Vue caméra** : voir par la caméra, ou voir toute la feuille avec le cadre de la caméra. |
+| Plans | **Nouveau plan ici** : la caméra coupe net, ses clés ne débordent jamais d'un plan à l'autre. Plans nommés et affichés sur la timeline. |
 | Garder | Timeline (clés de la pièce, formes de la bouche), lecture, durée et cadence, **Enregistrer** (`.animated-cutout.json`), **Ouvrir**, **PNG** de l'image, annuler / rétablir, enregistrement automatique. |
 
 ## Compatibilité WarLike Engine et WarLike Store
@@ -96,7 +99,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.02** ✓ | Courbes d'animation : interpolation par clé (constante, linéaire, Bézier), éditeur de courbes, ease in / out | Tous |
 | **WA.03** ✓ | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
 | **WA.04** ✓ | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
-| WA.05 | **Scène et caméra** : plans, séquences, caméra 2D (pan, zoom, parallaxe multiplan) et 3D (focale, mouvements) | Films |
+| **WA.05** ✓ (2D) | **Scène et caméra** : plans, caméra 2D (pan, zoom, rotation), parallaxe multiplan, décors. Caméra 3D (focale, mouvements) : suite du lot | Films |
 | WA.06 | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
 | WA.07 | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
 | WA.08 | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
