@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.09)
+## Ce que fait la version actuelle (WA.01 – WA.10)
 
 Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et **Pantin 2D**.
 
@@ -65,6 +65,10 @@ Entre deux clés, les rotations sont interpolées (slerp) et les positions de fa
 
 Panneau **Rendu** : taille 100 %, 50 % ou 25 %, puis **Vidéo WebM** (VP9 ou VP8, avec le son des pistes en Opus pour le Pantin 2D), **GIF** animé en boucle (640 px de large au plus, palette des couleurs les plus utilisées) ou **Images PNG** (une par image de l'animation, dans un zip). Le Pantin 2D est rendu par sa caméra ; le Dessin 2D respecte les expositions (« en deux ») ; la 3D rend le clip en 1280 × 720 par la caméra du film quand « Regarder par la caméra du film » est coché, sans grille, gizmo ni squelette. La vidéo s'enregistre à la cadence de l'animation (une animation de 10 s prend 10 s). Encodeurs GIF et zip écrits ici, sans bibliothèque.
 
+### Sprites pour les jeux (les trois ateliers)
+
+**Feuille de sprites (WarLike Engine)** : un zip avec la planche PNG (fond transparent au choix, hauteur de case 64 à 512 px) et `*.sprites.json` qui contient le composant `spriteAnimation2d` de WarLike Engine (grille, une animation par clip avec ses cases et leurs durées). Dessin 2D : une case par dessin, tenue selon son exposition. Pantin 2D : une animation par **plan** (nomme les plans idle, marche, saut…), rendue par la caméra, les images identiques qui se suivent fusionnées. 3D : le clip courant ou tous les clips, à la cadence choisie (12 images/s par défaut), vus de la vue actuelle ou de la caméra du film. Limites de l'Engine respectées : 4096 cases, 256 images par animation.
+
 ## Compatibilité WarLike Engine et WarLike Store
 
 - **Le GLB** est un glTF 2.0 binaire, avec le squelette et le skin d'origine. Chaque clip y est une animation glTF.
@@ -115,6 +119,6 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.07** ✓ | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
 | **WA.08** ✓ | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
 | **WA.09** ✓ | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |
-| WA.10 | Animations 2D pour les jeux : feuilles de sprites et clips pour SpriteFrames / Animator 2D de l'Engine | Jeux 2D |
+| **WA.10** ✓ | Animations 2D pour les jeux : feuilles de sprites et clips pour SpriteFrames / Animator 2D de l'Engine | Jeux 2D |
 | WA.11 | Bibliothèque de projets, modèles de plans, styles (anime, cartoon) comme simples préréglages | Tous |
 | WA.12 | Publication directe dans le WarLike Store et WarLike Gaming | Diffusion |

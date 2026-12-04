@@ -7,7 +7,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject,sample,ease,setInterpolation,interpolationAt} from './clip-model.js';
 import {setCameraKey,removeCameraKey,setCameraInterpolation,sampleCamera,cameraMove,readCamera,fovFromFocal,focalFromFov,MOVES} from './camera-model.js';
-import {wireRender} from './render-ui.js';
+import {wireRender,wireSprites} from './render-ui.js';
 import {mapHumanoid,missingRoles,retargetPose,restWorld,qmul,qinv,qrot} from './retarget-model.js';
 import {storeEntry,storeManifest,normalizedSize,STORE_CATEGORIES} from './store-manifest.js';
 
@@ -17,7 +17,7 @@ const PROJECT_KEY='warlike.animated.autosave.v1';
 const app=globalThis.warlikeAnimated={model:null,modelName:'',bones:[],rest:new Map(),clips:[],clip:null,bone:null,time:0,playing:false,loop:true,dirty:false,status:''};
 
 // ---- Scene -------------------------------------------------------------------------------------------------------
-const view=$('viewport'),renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+const view=$('viewport'),renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,alpha:true});
 renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));renderer.outputColorSpace=THREE.SRGBColorSpace;view.append(renderer.domElement);
 const scene=new THREE.Scene();scene.background=new THREE.Color('#10141b');
 const camera=new THREE.PerspectiveCamera(45,1,.01,500);camera.position.set(2.5,2,3.5);
@@ -235,6 +235,17 @@ app.exportGlb=exportGlb;app.exportForStore=exportForStore;
 $('exportGlb').onclick=async()=>{try{const glb=await exportGlb();download(new Blob([glb],{type:'model/gltf-binary'}),fileBase()+'.glb');status('GLB exporté : '+app.clips.length+' clip(s)')}catch(e){status('Export impossible : '+e.message)}};
 $('exportStore').onclick=async()=>{try{const {glb,fileName,entry}=await exportForStore();download(new Blob([glb],{type:'model/gltf-binary'}),fileName);download(new Blob([storeManifest([entry])],{type:'application/json'}),fileName.replace(/\.glb$/,'')+'.store.json');status('Pack Store : '+fileName+' + '+fileName.replace(/\.glb$/,'')+'.store.json')}catch(e){status('Export impossible : '+e.message)}};
 $('storeCategory').replaceChildren(...STORE_CATEGORIES.map(c=>new Option(c,c)));$('storeCategory').value='Characters';
+
+// ---- Sprites (WA.10): clips rendered from the current view (or the film camera) into a sprite sheet -----------------
+let spriteBefore=null;
+wireSprites('anim',()=>{if(!app.model||!app.clip)return null;const fps=Math.max(1,Math.min(60,Number($('animSpriteFps').value)||12)),clips=$('animSpriteAll').checked?app.clips:[app.clip];
+ return {name:fileBase()+'-sprites',width:1280,height:720,
+  prepare:({transparent})=>{app.playing=false;syncPlay();app.rendering=true;const helpers=[gizmo.getHelper(),grid,skeletonHelper].filter(Boolean);
+   spriteBefore={clip:app.clip,time:app.time,background:scene.background,ratio:renderer.getPixelRatio(),visible:helpers.map(h=>[h,h.visible])};for(const h of helpers)h.visible=false;if(transparent){scene.background=null;renderer.setClearColor(0x000000,0)}},
+  clips:clips.map(c=>({name:c.name,fps,loop:true,count:Math.max(1,Math.round(c.duration*fps)),
+   draw:(canvas,i,scale)=>{const w=Math.round(1280*scale),h=Math.round(720*scale);if(renderer.domElement.width!==w||renderer.domElement.height!==h){renderer.setPixelRatio(1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+    if(app.clip!==c){app.clip=c}app.time=Math.min(c.duration,i/fps);poseAt(app.time);filmView();renderer.render(scene,camera);canvas.width=w;canvas.height=h;const g=canvas.getContext('2d');g.clearRect(0,0,w,h);g.drawImage(renderer.domElement,0,0)}})),
+  done:()=>{if(!spriteBefore)return;const b=spriteBefore;spriteBefore=null;for(const [h,v] of b.visible)h.visible=v;scene.background=b.background;renderer.setClearColor(0x000000,1);renderer.setPixelRatio(b.ratio);resize();app.rendering=false;app.clip=b.clip;setTime(b.time)}}},status);
 
 // ---- Retarget (WA.09): clips of another humanoid, moved bone role by bone role onto the open model ------------------
 let source=null;

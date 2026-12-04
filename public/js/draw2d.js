@@ -2,7 +2,7 @@
 // drawings held for one or more frames, playback, undo / redo, autosave and project file.
 import {createDrawing,frameCount,drawingAt,startOf,insertDrawing,deleteDrawing,setHold,moveDrawing,makeStroke,addStroke,addLayer,removeLayer,moveLayer,createHistory,commit,undo,redo,readDrawing} from './draw-model.js';
 import {renderFrame,drawStroke} from './draw-render.js';
-import {wireRender} from './render-ui.js';
+import {wireRender,wireSprites} from './render-ui.js';
 
 const $=id=>document.getElementById(id);
 const KEY='warlike.animated.draw.autosave.v1';
@@ -121,4 +121,7 @@ export function openDraw2d(){if(!d2.doc)load(saved()||createDrawing());else{fit(
 // ---- Render (WA.07): every frame, each drawing held for its exposure ---------------------------------------------------
 wireRender('draw',()=>d2.doc&&{name:'dessin-anime',width:d2.doc.width,height:d2.doc.height,fps:d2.doc.fps,count:frameCount(d2.doc),
  draw:(canvas,i,scale)=>renderFrame(canvas,d2.doc,{index:drawingAt(d2.doc,i).index,scale})},status);
+// Sprites (WA.10): one cell per drawing, held for its exposure.
+wireSprites('draw',()=>d2.doc&&{name:'dessin-anime',width:d2.doc.width,height:d2.doc.height,clips:[{name:'animation',fps:d2.doc.fps,loop:true,count:d2.doc.frames.length,holds:d2.doc.frames.map(f=>f.hold),
+ draw:(canvas,i,scale,{transparent})=>renderFrame(canvas,d2.doc,{index:i,scale,background:!transparent})}]},status);
 d2.open=openDraw2d;d2.go=go;d2.refresh=refresh;

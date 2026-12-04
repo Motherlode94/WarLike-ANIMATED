@@ -5,7 +5,7 @@ import {createCutout,addPart,partById,removePart,setParent,isDescendant,editProp
  poseOf,worldMatrices,invert,apply,hitTest,mouthAt,setMouth,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,addSampleSet,readCutout,MOUTHS,
  ensureCamera,cameraOf,shotAt,FX,setFx,addShot,removeShot,viewMatrix,addSound,soundById,removeSound,moveSound,soundEnd,lipsyncSound,soundMarks} from './cutout-model.js';
 import {renderCutout,drawMouth,preloadImages} from './cutout-render.js';
-import {wireRender} from './render-ui.js';
+import {wireRender,wireSprites} from './render-ui.js';
 import {createHistory,commit,undo,redo} from './draw-model.js';
 import {putAudio,getAudio,decodeAudio,mono,toDataUrl,fromDataUrl,createPlayer} from './audio-store.js';
 
@@ -263,4 +263,8 @@ wireRender('cut',()=>cut.doc&&{name:'pantin',width:cut.doc.width,height:cut.doc.
  audio:async(context,destination,delay)=>{for(const s of cut.doc.sounds){if(s.muted||!s.volume)continue;const saved=await getAudio(s.id).catch(()=>null);if(!saved)continue;
   const buffer=await decodeAudio(saved.bytes,context).catch(()=>null);if(!buffer)continue;const src=context.createBufferSource(),gain=context.createGain();
   src.buffer=buffer;gain.gain.value=s.volume;src.connect(gain).connect(destination);src.start(context.currentTime+delay+s.start/cut.doc.fps)}}},status);
+// Sprites (WA.10): one animation per shot, through the camera.
+wireSprites('cut',()=>cut.doc&&{name:'pantin',width:cut.doc.width,height:cut.doc.height,prepare:()=>preloadImages(cut.doc),
+ clips:cut.doc.shots.map((s,i)=>{const end=(cut.doc.shots[i+1]?.f??cut.doc.frames)-1;return {name:s.name,fps:cut.doc.fps,loop:true,count:end-s.f+1,
+  draw:(canvas,k,scale,{transparent})=>renderCutout(canvas,cut.doc,{frame:s.f+k,scale,view:true,background:!transparent})}})},status);
 cut.player=player;cut.open=openCutout;cut.go=go;cut.refresh=refresh;cut.select=select;

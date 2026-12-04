@@ -19,6 +19,14 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const url='http://127.0.0.1:'+server.address().port+'/';
 const report={result:'FAIL',checks:[],errors:[]};
+// WA.10: makes a sprite sheet from a workspace and reads back its JSON and the alpha of the sheet's corner pixel.
+async function sprites(page,prefix){
+ await page.evaluate(()=>{globalThis.warlikeSprites=null});await page.click('#'+prefix+'SpriteSheet');
+ await page.waitForFunction(()=>globalThis.warlikeSprites,null,{timeout:120000});
+ return page.evaluate(async()=>{const s=globalThis.warlikeSprites,bmp=await createImageBitmap(s.pngBlob),c=new OffscreenCanvas(bmp.width,bmp.height),g=c.getContext('2d');g.drawImage(bmp,0,0);
+  const px=g.getImageData(0,0,bmp.width,bmp.height).data;let clear=0;for(let i=3;i<px.length;i+=4)if(px[i]===0)clear++;const corner=Math.round(clear/(px.length/4)*100),{checkSpriteAnimation}=await import('./js/sprite-sheet.js');
+  return {sheet:[bmp.width,bmp.height],cell:s.json.cell,clips:s.json.spriteAnimation2d.clips.map(c=>({name:c.name,cells:c.grid.sequence.length,frames:c.grid.durations.reduce((a,b)=>a+b,0)})),errors:checkSpriteAnimation(s.json.spriteAnimation2d),corner,zipBytes:s.blob.size}});
+}
 // WA.07: runs a render from a workspace's « Rendu » panel and returns what it made (bytes read back in the page).
 async function render(page,prefix,kind,scale='0.25'){
  await page.evaluate(()=>{globalThis.warlikeRender=null});await page.selectOption('#'+prefix+'RenderScale',scale);
@@ -123,6 +131,9 @@ try{
  const kept=await page.evaluate(()=>JSON.parse(localStorage.getItem('warlike.animated.autosave.v1')).clips.find(c=>c.camera)?.camera.length);
  assert.equal(kept,5,'the film camera is saved with the work');
  await page.uncheck('#camLook');
+ const sp3d=await sprites(page,'anim');
+ assert.ok(sp3d.errors.length===0&&sp3d.clips.length===1&&sp3d.cell.height===128&&sp3d.clips[0].frames>=8&&sp3d.corner>10,'3D clip to a sprite sheet: '+JSON.stringify(sp3d));
+ report.checks.push('Sprites 3D: '+JSON.stringify(sp3d.clips)+' cells '+sp3d.cell.width+' × '+sp3d.cell.height+', sheet '+sp3d.sheet.join(' × ')+', '+sp3d.corner+' % transparent');
  const gif3d=await render(page,'anim','gif');
  assert.ok(gif3d.head==='GIF89a'&&gif3d.width===320&&gif3d.count>=10,'3D clip rendered to a GIF: '+JSON.stringify(gif3d));
  report.checks.push(`Rendu 3D: GIF ${gif3d.width} × ${gif3d.height}, ${gif3d.count} images, ${gif3d.bytes} octets`);
@@ -167,6 +178,9 @@ try{
  assert.deepEqual(back,{frames:2,total:3},'the 2D work is back after a reload');
  const zip2d=await render(page,'draw','png');
  assert.ok(zip2d.head.startsWith('PK')&&zip2d.zipEntries===3,'the 2D drawing rendered to 3 PNG images (exposure kept): '+JSON.stringify(zip2d));
+ const sp2d=await sprites(page,'draw');
+ assert.deepEqual(sp2d.clips,[{name:'animation',cells:2,frames:3}],'2D drawings: 2 cells, the second held 2 frames');assert.equal(sp2d.errors.length,0);assert.ok(sp2d.corner>80,'transparent background: '+sp2d.corner+' %');
+ report.checks.push('Sprites 2D: '+JSON.stringify(sp2d.clips)+', '+sp2d.corner+' % transparent, sheet '+sp2d.sheet.join(' × '));
  report.checks.push(`Rendu 2D: zip of ${zip2d.zipEntries} PNG images (2 drawings, one held 2 frames)`);
  report.checks.push(`2D: stroke drawn (${ink}), onion skin red (${onion}), 2 drawings / 3 frames (on twos), playback, Ctrl+Z / Ctrl+Y, work back after reload`);
  // 8. WA.04 — cut-out puppet: pick an arm on the scene, turn it (auto key) at two frames, the pose in between is
@@ -281,6 +295,9 @@ try{
  const opKey=await page.evaluate(()=>{const c=globalThis.warlikeCutout;return c.doc.tracks[c.selected]?.op?.map(k=>k.f+':'+k.v).join()});
  assert.equal(opKey,'24:0.3','opacity is keyed (auto key)');
  report.checks.push(`Effets: fire added from the list (pixel ${without} → ${withFire}), green screen keyed out (${green} → ${keyedOut}, red kept ${stillRed}), opacity 0.3 keyed (${faded})`);
+ const spCut=await sprites(page,'cut');
+ assert.deepEqual(spCut.clips.map(c=>[c.name,c.frames]),[['Plan 1',12],['Gros plan',36]],'one animation per shot: '+JSON.stringify(spCut));assert.equal(spCut.errors.length,0);
+ report.checks.push('Sprites Pantin: '+JSON.stringify(spCut.clips)+' sheet '+spCut.sheet.join(' × '));
  const video=await render(page,'cut','webm');
  assert.ok(video.head.charCodeAt(0)===0x1a&&video.width===320&&video.count===48&&video.opus&&video.bytes>2000,'the puppet rendered to a WebM with its sound: '+JSON.stringify(video));
  const gifCut=await render(page,'cut','gif','1');

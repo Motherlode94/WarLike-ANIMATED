@@ -70,6 +70,10 @@
   <label>Taille <select id="animRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
   <div class="row"><button id="animRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="animRenderGif" type="button">GIF</button><button id="animRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
   <progress id="animRenderProgress" max="1" value="0" hidden></progress>
+  <h2>Sprites (jeux)</h2>
+  <div class="row"><label>Hauteur (px) <select id="animSpriteHeight"><option value="64">64</option><option value="128" selected>128</option><option value="256">256</option><option value="512">512</option></select></label><label class="check"><input id="animSpriteClear" type="checkbox" checked> Fond transparent</label></div>
+  <div class="row"><label>Images/s <input id="animSpriteFps" type="number" min="1" max="60" value="12"></label><label class="check"><input id="animSpriteAll" type="checkbox"> Tous les clips</label></div>
+  <button id="animSpriteSheet" type="button" title="PNG + composant spriteAnimation2d de WarLike Engine, dans un zip">Feuille de sprites (WarLike Engine)</button>
   <h2>WarLike Store</h2>
   <label>Nom <input id="storeName" type="text" maxlength="80" placeholder="Nom dans le Store"></label>
   <label>Auteur <input id="storeAuthor" type="text" maxlength="80"></label>
@@ -93,6 +97,9 @@
   <label>Taille <select id="drawRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
   <div class="row"><button id="drawRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="drawRenderGif" type="button">GIF</button><button id="drawRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
   <progress id="drawRenderProgress" max="1" value="0" hidden></progress>
+  <h2>Sprites (jeux)</h2>
+  <div class="row"><label>Hauteur (px) <select id="drawSpriteHeight"><option value="64">64</option><option value="128" selected>128</option><option value="256">256</option><option value="512">512</option></select></label><label class="check"><input id="drawSpriteClear" type="checkbox" checked> Fond transparent</label></div>
+  <button id="drawSpriteSheet" type="button" title="PNG + composant spriteAnimation2d de WarLike Engine, dans un zip">Feuille de sprites (WarLike Engine)</button>
   <h2>Outil</h2>
   <div class="row"><button type="button" data-draw-tool="brush" aria-pressed="true" title="B">Pinceau</button><button type="button" data-draw-tool="eraser" aria-pressed="false" title="E">Gomme</button></div>
   <label>Couleur <input id="drawColor" type="color" value="#1b1b1f"></label>
@@ -132,6 +139,10 @@
   <label>Taille <select id="cutRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
   <div class="row"><button id="cutRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="cutRenderGif" type="button">GIF</button><button id="cutRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
   <progress id="cutRenderProgress" max="1" value="0" hidden></progress>
+  <h2>Sprites (jeux)</h2>
+  <div class="row"><label>Hauteur (px) <select id="cutSpriteHeight"><option value="64">64</option><option value="128" selected>128</option><option value="256">256</option><option value="512">512</option></select></label><label class="check"><input id="cutSpriteClear" type="checkbox" checked> Fond transparent</label></div>
+  <small class="hint">Un plan = une animation (renomme les plans : idle, marche…). Les images identiques qui se suivent sont tenues plus longtemps.</small>
+  <button id="cutSpriteSheet" type="button" title="PNG + composant spriteAnimation2d de WarLike Engine, dans un zip">Feuille de sprites (WarLike Engine)</button>
   <h2>Pièces</h2>
   <div class="row"><button id="cutAddRect" type="button">Rectangle</button><button id="cutAddEllipse" type="button">Ellipse</button><button id="cutAddMouth" type="button">Bouche</button><label class="button">Image<input id="cutAddImage" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label></div>
   <div class="row"><label class="button">Décor (image)<input id="cutAddDecor" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label><button id="cutSampleSet" type="button">Décor exemple</button></div>
