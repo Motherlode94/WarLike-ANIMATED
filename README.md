@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.07)
+## Ce que fait la version actuelle (WA.01 – WA.08)
 
 Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et **Pantin 2D**.
 
@@ -55,6 +55,8 @@ Entre deux clés, les rotations sont interpolées (slerp) et les positions de fa
 | Caméra | **🎥 Caméra** dans la liste (C) : X, Y, **Zoom**, rotation, avec clés. Glisser sur la scène la déplace (l'image suit la main, les plans bougent à des vitesses différentes) ; **Tourner** la fait pivoter. **Vue caméra** : voir par la caméra, ou voir toute la feuille avec le cadre de la caméra. |
 | Plans | **Nouveau plan ici** : la caméra coupe net, ses clés ne débordent jamais d'un plan à l'autre. Plans nommés et affichés sur la timeline. |
 | Son | **Ajouter un son** (voix, musique, bruitages : tout format lu par le navigateur) : la piste se place à l'image courante, sa **forme d'onde** s'affiche sous la timeline avec des **repères ▼** là où le son attaque (début d'une réplique, temps fort de la musique) pour y caler les clés. Glisser la forme d'onde déplace la piste. Volume, muet, **Lipsync depuis la piste**. « Depuis un son » ajoute la voix en piste et fait parler la bouche. Les sons jouent avec la lecture ; ils restent dans le navigateur et voyagent dans le fichier enregistré. |
+| Effets (VFX) | **Ajouter l'effet** : feu, fumée, étincelles, magie, pluie, neige, explosion, éclair. Un effet est une pièce comme les autres : on le place, le tourne (la direction d'émission suit), l'attache à une main, la caméra le filme. Intensité, taille, vitesse, deux couleurs, image de début et de fin, graine. Chaque particule se calcule depuis le numéro d'image : la lecture, le défilement et le rendu donnent toujours la même image. |
+| Compositing | Pour toute pièce : **Opacité** (avec clés, fondus ; les enfants la suivent), **Mélange** (lumière, écran, ombre), **Flou** (lueurs, profondeur de champ). Pour une image : **Incrustation** qui retire une couleur (fond vert ou bleu), avec tolérance. |
 | Garder | Timeline (clés de la pièce, formes de la bouche), lecture, durée et cadence, **Enregistrer** (`.animated-cutout.json`), **Ouvrir**, **PNG** de l'image, annuler / rétablir, enregistrement automatique. |
 
 ### Rendu (les trois ateliers)
@@ -109,7 +111,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.05** ✓ | **Scène et caméra** : plans, caméra 2D (pan, zoom, rotation), parallaxe multiplan, décors ; caméra 3D du film (focale, clés, mouvements classiques) | Films |
 | **WA.06** ✓ | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
 | **WA.07** ✓ | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
-| WA.08 | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
+| **WA.08** ✓ | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
 | WA.09 | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |
 | WA.10 | Animations 2D pour les jeux : feuilles de sprites et clips pour SpriteFrames / Animator 2D de l'Engine | Jeux 2D |
 | WA.11 | Bibliothèque de projets, modèles de plans, styles (anime, cartoon) comme simples préréglages | Tous |

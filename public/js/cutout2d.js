@@ -3,7 +3,7 @@
 // WA.05: a camera (pan, zoom, roll) seen through or outlined on the sheet, multiplane parallax, shots (cuts).
 import {createCutout,addPart,partById,removePart,setParent,isDescendant,editProp,keyPart,removeKeys,keyFrames,setInterpolation,interpolationAt,setFrames,movePivot,
  poseOf,worldMatrices,invert,apply,hitTest,mouthAt,setMouth,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,addSampleSet,readCutout,MOUTHS,
- ensureCamera,cameraOf,shotAt,addShot,removeShot,viewMatrix,addSound,soundById,removeSound,moveSound,soundEnd,lipsyncSound,soundMarks} from './cutout-model.js';
+ ensureCamera,cameraOf,shotAt,FX,setFx,addShot,removeShot,viewMatrix,addSound,soundById,removeSound,moveSound,soundEnd,lipsyncSound,soundMarks} from './cutout-model.js';
 import {renderCutout,drawMouth,preloadImages} from './cutout-render.js';
 import {wireRender} from './render-ui.js';
 import {createHistory,commit,undo,redo} from './draw-model.js';
@@ -36,7 +36,7 @@ function ordered(){const out=[],walk=parent=>{for(const p of cut.doc.parts.filte
 function renderParts(){
  const list=$('cutParts');list.replaceChildren();
  for(const p of ordered()){const b=document.createElement('button');b.type='button';b.setAttribute('role','option');b.setAttribute('aria-selected',String(p.id===cut.selected));
-  b.style.paddingLeft=6+depth(p)*14+'px';b.textContent=({rect:'▭ ',ellipse:'◯ ',image:'🖼 ',mouth:'👄 ',camera:'🎥 '}[p.kind])+p.name+(keyFrames(cut.doc,p.id).length?' ◆':'');
+  b.style.paddingLeft=6+depth(p)*14+'px';b.textContent=({rect:'▭ ',ellipse:'◯ ',image:'🖼 ',mouth:'👄 ',camera:'🎥 ',fx:'✨ '}[p.kind])+p.name+(keyFrames(cut.doc,p.id).length?' ◆':'');
   b.onclick=()=>select(p.id);list.append(b)}
 }
 function select(id){cut.selected=id;refresh()}
@@ -61,12 +61,16 @@ $('cutDuplicate').onclick=()=>{const p=partById(cut.doc,cut.selected);if(!p||p.k
  if(p.images)copy.images=structuredClone(p.images);if(cut.doc.tracks[p.id])cut.doc.tracks[copy.id]=structuredClone(cut.doc.tracks[p.id]);cut.selected=copy.id;change('Pièce dupliquée')};
 
 // ---- Inspector ------------------------------------------------------------------------------------------------------
-const FIELDS={cutX:'x',cutY:'y',cutRot:'rot',cutSx:'sx',cutSy:'sy'};
+const FIELDS={cutX:'x',cutY:'y',cutRot:'rot',cutSx:'sx',cutSy:'sy',cutOp:'op'};
 const round=v=>String(Math.round(v*100)/100);
 function renderInspector(){
  const p=partById(cut.doc,cut.selected);$('cutNone').hidden=!!p;$('cutFields').hidden=!p;if(!p)return;
  const pose=poseOf(cut.doc,p.id,cut.frame),keyed=keyFrames(cut.doc,p.id).includes(cut.frame),camera=p.kind==='camera';
- $('cutFields').classList.toggle('camera',camera);$('cutSxLabel').textContent=camera?'Zoom':'Échelle X';
+ $('cutFields').classList.toggle('camera',camera);$('cutFields').classList.toggle('fx',p.kind==='fx');$('cutFields').classList.toggle('image',p.kind==='image');
+ $('cutBlend').value=p.blend||'normal';$('cutBlur').value=String(p.blur||0);
+ if(p.fx){$('fxType').value=p.fx.type;for(const [id,f] of [['fxRate','rate'],['fxSize','size'],['fxSpeed','speed'],['fxSeed','seed']])if(document.activeElement!==$(id))$(id).value=String(p.fx[f]);
+  $('fxColor').value=p.fx.color;$('fxColor2').value=p.fx.color2;$('fxStart').value=String(p.fx.start+1);$('fxEnd').value=String(p.fx.end?p.fx.end+1:0)}
+ if(p.kind==='image'){$('keyOn').checked=!!p.key;if(p.key){$('keyColor').value=p.key.color;$('keyTolerance').value=String(p.key.tolerance)}}$('cutSxLabel').textContent=camera?'Zoom':'Échelle X';
  $('cutParallaxRow').hidden=camera||!!p.parent;if(document.activeElement!==$('cutParallax'))$('cutParallax').value=round(p.parallax??1);
  for(const [id,prop] of Object.entries(FIELDS)){if(document.activeElement!==$(id))$(id).value=round(pose[prop]);$(id).classList.toggle('keyed',!!cut.doc.tracks[p.id]?.[prop]?.length)}
  if(document.activeElement!==$('cutName'))$('cutName').value=p.name;
@@ -77,6 +81,18 @@ function renderInspector(){
 }
 for(const [id,prop] of Object.entries(FIELDS))$(id).onchange=()=>{if(!cut.selected)return;const v=Number($(id).value);if(!Number.isFinite(v))return refresh();
  if(prop==='sx'&&partById(cut.doc,cut.selected).kind==='camera'&&v<=0)return refresh();editProp(cut.doc,cut.selected,prop,cut.frame,v,{autoKey:cut.autoKey});change()};
+// ---- Effects (WA.08) ---------------------------------------------------------------------------------------------------
+for(const sel of [$('cutFxType'),$('fxType')])sel.replaceChildren(...Object.entries(FX).map(([k,v])=>new Option(v.name,k)));
+$('cutAddFx').onclick=()=>{const type=$('cutFxType').value,base=FX[type];const area=base.area,light=base.lightning;
+ const part=addPart(cut.doc,{kind:'fx',name:base.name,w:area?cut.doc.width*1.3:light?160:120,h:area?cut.doc.height*1.2:light?cut.doc.height*.8:120,x:cut.doc.width/2,y:area||light?cut.doc.height/2:cut.doc.height*.7,
+  z:Math.max(0,...cut.doc.parts.filter(p=>p.kind!=='camera').map(p=>p.z))+1,blend:base.blend||'normal',fx:{type,start:cut.frame}});cut.selected=part.id;change('Effet ajouté : '+base.name+' (à partir de l’image '+(cut.frame+1)+')')};
+const fxField=(id,field,read=v=>v)=>$(id).onchange=()=>{const p=partById(cut.doc,cut.selected);if(!p?.fx)return;try{setFx(p,field,read($(id).value));change()}catch(e){status(e.message);refresh()}};
+fxField('fxType','type');fxField('fxRate','rate',Number);fxField('fxSize','size',Number);fxField('fxSpeed','speed',Number);fxField('fxSeed','seed',Number);
+fxField('fxColor','color');fxField('fxColor2','color2');fxField('fxStart','start',v=>Math.max(0,Number(v)-1));fxField('fxEnd','end',v=>Math.max(0,Number(v)-1));
+$('cutBlend').onchange=()=>{const p=partById(cut.doc,cut.selected);if(p){p.blend=$('cutBlend').value;change('Mélange : '+$('cutBlend').selectedOptions[0].text)}};
+$('cutBlur').onchange=()=>{const p=partById(cut.doc,cut.selected),v=Number($('cutBlur').value);if(p&&Number.isFinite(v)){p.blur=Math.max(0,Math.min(50,v));change('Flou : '+p.blur+' px')}else refresh()};
+const keyEdit=()=>{const p=partById(cut.doc,cut.selected);if(p?.kind!=='image')return;if($('keyOn').checked)p.key={color:$('keyColor').value,tolerance:Number($('keyTolerance').value)};else delete p.key;change($('keyOn').checked?'Incrustation : couleur retirée':'Incrustation retirée')};
+$('keyOn').onchange=keyEdit;$('keyColor').onchange=keyEdit;$('keyTolerance').onchange=keyEdit;
 $('cutParallax').onchange=()=>{const p=partById(cut.doc,cut.selected),v=Number($('cutParallax').value);if(p&&Number.isFinite(v)){p.parallax=Math.max(0,Math.min(5,v));change('Multiplan : '+p.parallax)}else refresh()};
 $('cutName').onchange=()=>{const p=partById(cut.doc,cut.selected),name=$('cutName').value.trim();if(p&&name){p.name=name.slice(0,48);change()}};
 $('cutParent').onchange=()=>{try{setParent(cut.doc,cut.selected,$('cutParent').value||null,cut.frame);change('Pièce attachée')}catch(e){status(e.message);refresh()}};

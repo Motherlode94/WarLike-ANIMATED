@@ -25,8 +25,8 @@ test('cut-out: keys, easing, auto key or rest value, key removal', () => {
  setInterpolation(d,p.id,0,'easeIn');assert.ok(poseOf(d,p.id,6).rot<30*.8,'easeIn starts slowly');
  setInterpolation(d,p.id,0,'constant');assert.equal(poseOf(d,p.id,23).rot,0,'constant holds the pose');
  editProp(d,p.id,'rot',6,45);assert.deepEqual(keyFrames(d,p.id),[0,6,24],'a keyed property gets a key');
- keyPart(d,p.id,12);assert.equal(Object.keys(d.tracks[p.id]).length,5);
- assert.equal(removeKeys(d,p.id,12),5);setFrames(d,10);assert.deepEqual(keyFrames(d,p.id),[0,6]);
+ keyPart(d,p.id,12);assert.equal(Object.keys(d.tracks[p.id]).length,6);
+ assert.equal(removeKeys(d,p.id,12),6);setFrames(d,10);assert.deepEqual(keyFrames(d,p.id),[0,6]);
 });
 
 test('cut-out: re-attaching and moving the pivot keep the drawing in place; no loops', () => {
@@ -109,4 +109,28 @@ test('sound tracks (WA.06): place, move, lipsync from the track, attack marks, f
  moveSound(d,s.id,-5);assert.equal(s.start,0);moveSound(d,s.id,999);assert.equal(s.start,59);
  const back=readCutout(JSON.parse(JSON.stringify({...d,sounds:[...d.sounds,{id:'x',name:'pas de niveaux'}]})));assert.deepEqual(back.sounds,d.sounds);
  assert.equal(removeSound(d,s.id),true);assert.equal(soundEnd(d),0);
+});
+
+test('effects (WA.08): deterministic particles, lightning, opacity, blend, blur, colour key, file', async () => {
+ const {particles,lightning,setFx,FX}=await import('../public/js/cutout-model.js');
+ const d=createCutout({fps:24,frames:96});
+ const fire=addPart(d,{kind:'fx',fx:{type:'fire',start:12},blend:'add',blur:3});
+ assert.deepEqual(particles(d,fire,10),[],'nothing before its start');
+ const a=particles(d,fire,48),b=particles(d,fire,48);assert.deepEqual(a,b,'same frame, same particles');assert.ok(a.length>30&&a.length<80);
+ assert.ok(a.reduce((n,p)=>n+p.y,0)/a.length<-20,'fire goes up');
+ setFx(fire,'end',24);assert.ok(particles(d,fire,90).length===0,'stopped emitting, all gone');
+ setFx(fire,'type','sparks');assert.equal(fire.fx.speed,FX.sparks.speed);
+ const late=particles(d,{...fire,fx:{...fire.fx,end:0}},60);assert.ok(late.some(p=>p.vy>0),'sparks fall');
+ const rain=addPart(d,{kind:'fx',w:1000,h:600,fx:{type:'rain'}}),drops=particles(d,rain,30);
+ assert.ok(Math.max(...drops.map(p=>p.x))-Math.min(...drops.map(p=>p.x))>700,'rain covers the width');
+ const boom=addPart(d,{kind:'fx',fx:{type:'explosion',start:24}});assert.equal(particles(d,boom,24).length,FX.explosion.burst);assert.equal(particles(d,boom,80).length,0);
+ const bolt=addPart(d,{kind:'fx',w:100,h:400,fx:{type:'lightning'}});
+ const strikes=Array.from({length:96},(_,f)=>lightning(d,bolt,f));assert.ok(strikes.some(Boolean)&&strikes.some(s=>!s),'lightning flickers');
+ const one=strikes.find(Boolean);assert.equal(one[0].pts.length,13);near(one[0].pts[0][1],-200);near(one[0].pts.at(-1)[1],200);
+ assert.deepEqual(lightning(d,bolt,10),lightning(d,bolt,11),'a bolt holds 2 frames');
+ const img=addPart(d,{kind:'image',image:'data:image/png;base64,AAAA',key:{color:'#00b140',tolerance:2},op:.5});assert.deepEqual(img.key,{color:'#00b140',tolerance:1});
+ setKey(d,img.id,'op',0,0);setKey(d,img.id,'op',10,1);near(poseOf(d,img.id,5).op,.5);
+ const back=readCutout(JSON.parse(JSON.stringify(d)));assert.deepEqual(back,d);
+ const bad=JSON.parse(JSON.stringify(d));bad.parts[0].blend='laser';bad.parts[0].fx.type='nuke';bad.parts[0].fx.rate=1e9;
+ const r=readCutout(bad).parts[0];assert.equal(r.blend,'normal');assert.equal(r.fx.type,'fire');assert.equal(r.fx.rate,2000);
 });

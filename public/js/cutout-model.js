@@ -1,4 +1,5 @@
-// WarLike ANIMATED — 2D cut-out (puppet) animation, pure data (WA.04; camera, multiplane parallax and shots: WA.05). No DOM: the workspace draws and edits it.
+// WarLike ANIMATED — 2D cut-out (puppet) animation, pure data (WA.04; camera, multiplane parallax and shots: WA.05;
+// sound tracks: WA.06; effects — particles, lightning, opacity, blend, blur, colour key: WA.08). No DOM: the workspace draws and edits it.
 // A puppet is a tree of parts (rectangle, ellipse, image or mouth). Each part turns around its pivot; children
 // follow their parent (2D bones, forward kinematics). Properties x, y, rot (degrees), sx, sy get keys on frames,
 // eased like the 3D clips (same `i` / `b` per key). The mouth part changes shape over time (lipsync): from text, from
@@ -6,8 +7,11 @@
 import {ease,INTERPOLATIONS} from './clip-model.js';
 
 export const CUTOUT_SCHEMA='warlike.animated.cutout.v1';
-export const PROPS=Object.freeze(['x','y','rot','sx','sy']);
-export const KINDS=Object.freeze(['rect','ellipse','image','mouth','camera']);
+export const TRANSFORM=Object.freeze(['x','y','rot','sx','sy']);
+/** Keyable properties: the transform, and `op` (opacity 0..1, children multiply it). */
+export const PROPS=Object.freeze([...TRANSFORM,'op']);
+export const KINDS=Object.freeze(['rect','ellipse','image','mouth','camera','fx']);
+export const BLENDS=Object.freeze(['normal','add','screen','multiply']);
 /** Mouth shapes (after Preston Blair): rest, MBP (closed lips), A (wide open), E, O, U, FV (teeth on lip), L (tongue). */
 export const MOUTHS=Object.freeze(['rest','MBP','A','E','O','U','FV','L']);
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -22,14 +26,15 @@ export function createCutout({width=1280,height=720,fps=24,frames=48,background=
 
 // ---- Parts --------------------------------------------------------------------------------------------------------
 /** Adds a part. `pivot` is a fraction of the size (0.5, 0.5 = centre); x, y are relative to the parent's pivot. */
-export function addPart(doc,{name,kind='rect',parent=null,w=100,h=100,color='#e2483d',radius=.2,image=null,pivot=[.5,.5],x=0,y=0,rot=0,sx=1,sy=1,z,parallax=1}={}){
+export function addPart(doc,{name,kind='rect',parent=null,w=100,h=100,color='#e2483d',radius=.2,image=null,pivot=[.5,.5],x=0,y=0,rot=0,sx=1,sy=1,op=1,z,parallax=1,blend='normal',blur=0,fx=null,key=null}={}){
  if(!KINDS.includes(kind)||kind==='camera')throw Error('Type de pièce inconnu : '+kind);
  if(parent!==null&&partById(doc,parent)?.kind==='camera')throw Error('La caméra ne porte pas de pièce.');
  if(parent!==null&&!doc.parts.some(p=>p.id===parent))throw Error('Parent introuvable.');
  const part={id:newId('part'),name:String(name||'Pièce '+(doc.parts.length+1)).slice(0,48),kind,parent,w:clamp(num(w,100),1,8192),h:clamp(num(h,100),1,8192),
   color:/^#[0-9a-f]{6}$/i.test(color)?color:'#e2483d',radius:clamp(num(radius,.2),0,.5),pivot:[num(pivot[0],.5),num(pivot[1],.5)],
-  x:num(x,0),y:num(y,0),rot:num(rot,0),sx:num(sx,1),sy:num(sy,1),z:num(z,doc.parts.length),parallax:clamp(num(parallax,1),0,5)};
+  x:num(x,0),y:num(y,0),rot:num(rot,0),sx:num(sx,1),sy:num(sy,1),op:clamp(num(op,1),0,1),z:num(z,doc.parts.length),parallax:clamp(num(parallax,1),0,5)};
  if(kind==='image'&&typeof image==='string'&&image.startsWith('data:image/'))part.image=image;
+ look(part,{blend,blur,fx,key});
  if(kind==='mouth'){part.images={};if(!doc.mouth.part)doc.mouth.part=part.id}
  doc.parts.push(part);return part;
 }
@@ -52,7 +57,7 @@ export function setParent(doc,id,parent,frame=0){
  const world=worldMatrices(doc,frame),from=world.get(id),to=parent===null?IDENTITY:world.get(parent);
  const local=decompose(multiply(invert(to),from)),now=poseOf(doc,id,frame);
  part.parent=parent;
- for(const p of PROPS){const delta=local[p]-now[p];part[p]+=delta;for(const k of doc.tracks[id]?.[p]||[])k.v+=delta}
+ for(const p of TRANSFORM){const delta=local[p]-now[p];part[p]+=delta;for(const k of doc.tracks[id]?.[p]||[])k.v+=delta}
  return part;
 }
 
@@ -92,6 +97,65 @@ export function editProp(doc,id,prop,frame,value,{autoKey=false}={}){
 export function setFrames(doc,frames){doc.frames=clamp(Math.round(num(frames,doc.frames)),1,20000);
  for(const t of Object.values(doc.tracks))for(const p of Object.keys(t))t[p]=t[p].filter(k=>k.f<doc.frames);doc.mouth.keys=doc.mouth.keys.filter(k=>k.f<doc.frames);cleanShots(doc)}
 
+// ---- Effects (WA.08) -------------------------------------------------------------------------------------------------
+// Any part may glow (blend `add` / `screen`), darken (`multiply`) or be blurred (`blur` px). An image may lose a
+// colour (`key`: green or blue screen). A part of kind `fx` emits particles or lightning; every particle is computed
+// from the frame number alone (no simulation state): scrubbing, playback and render always give the same picture.
+export const FX=Object.freeze({
+ fire:{name:'Feu',rate:55,life:.9,speed:130,spread:40,size:36,grow:-.6,gravity:-80,color:'#ffcf4a',color2:'#e2483d',blend:'add',alpha:.5},
+ smoke:{name:'Fumée',rate:14,life:2.6,speed:50,spread:30,size:40,grow:2,gravity:-20,color:'#8a8f99',color2:'#d6dae0',alpha:.45},
+ sparks:{name:'Étincelles',rate:80,life:.6,speed:380,spread:70,size:5,grow:-.5,gravity:600,color:'#fff1a8',color2:'#ff7a1a',blend:'add',streak:true},
+ magic:{name:'Magie',rate:50,life:1.4,speed:80,spread:360,size:10,grow:-.4,gravity:-30,color:'#b28cff',color2:'#5be3ff',blend:'add',twinkle:true},
+ rain:{name:'Pluie',rate:220,life:1.1,speed:900,spread:4,size:2,gravity:0,color:'#a9c8ff',color2:'#a9c8ff',area:true,streak:true,alpha:.7},
+ snow:{name:'Neige',rate:40,life:6,speed:70,spread:20,size:7,gravity:0,color:'#ffffff',color2:'#e8f1ff',area:true,drift:30},
+ explosion:{name:'Explosion',burst:140,life:1.1,speed:520,spread:360,size:22,grow:-.7,gravity:120,color:'#fff3b0',color2:'#e2483d',blend:'add'},
+ lightning:{name:'Éclair',lightning:true,size:5,color:'#e9f3ff',color2:'#8fb8ff',blend:'add',rate:6}
+});
+const HEX=/^#[0-9a-f]{6}$/i;
+function look(part,{blend,blur,fx,key}={}){
+ part.blend=BLENDS.includes(blend)?blend:'normal';part.blur=clamp(num(blur,0),0,50);
+ if(part.kind==='fx'){const type=FX[fx?.type]?fx.type:'fire',base=FX[type];
+  part.fx={type,rate:clamp(num(fx?.rate,base.rate||base.burst),1,2000),size:clamp(num(fx?.size,base.size),.5,500),speed:clamp(num(fx?.speed,base.speed||0),0,5000),
+   color:HEX.test(fx?.color)?fx.color:base.color,color2:HEX.test(fx?.color2)?fx.color2:base.color2,start:Math.max(0,Math.round(num(fx?.start,0))),end:Math.max(0,Math.round(num(fx?.end,0))),seed:Math.round(num(fx?.seed,1))|0}}
+ if(part.kind==='image'&&key&&HEX.test(key.color))part.key={color:key.color,tolerance:clamp(num(key.tolerance,.3),0,1)};
+}
+/** Sets an effect field (see FX); `type` resets the other values to that effect's defaults. */
+export function setFx(part,field,value){
+ if(part.kind!=='fx')throw Error('Ce n’est pas un effet.');
+ if(field==='type'){if(!FX[value])throw Error('Effet inconnu : '+value);const base=FX[value];part.fx={...part.fx,type:value,rate:base.rate||base.burst,size:base.size,speed:base.speed||0,color:base.color,color2:base.color2};part.blend=base.blend||'normal';return part}
+ look(part,{blend:part.blend,blur:part.blur,fx:{...part.fx,[field]:value}});return part;
+}
+// Small deterministic random numbers (mulberry32).
+function random(seed){let a=seed>>>0;return ()=>{a=a+0x6d2b79f5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
+const mixHex=(a,b,u)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-u)+parseInt(b.slice(i,i+2),16)*u).toString(16).padStart(2,'0')).join('');
+/** The particles of an effect part at a frame, in the part's own space (y down; emission goes up, -y). */
+export function particles(doc,part,frame){
+ const fx=part.fx,base=FX[fx.type];if(!fx||base.lightning)return [];
+ const t=(frame-fx.start)/doc.fps,stop=fx.end>fx.start?(fx.end-fx.start)/doc.fps:Infinity,out=[];if(t<0)return out;
+ const speedScale=fx.speed/(base.speed||1),one=(k,born)=>{
+  const r=random((fx.seed*7919+k*104729)|0),age=t-born,life=base.life*(.7+.6*r());if(age<0||age>life)return;
+  const a=(-90+(r()-.5)*base.spread)*Math.PI/180,v=(base.speed||0)*speedScale*(.6+.8*r()),u=age/life;
+  let x=Math.cos(a)*v*age+(base.area?(r()-.5)*part.w:0),y=Math.sin(a)*v*age+.5*base.gravity*age*age+(base.area?-part.h/2:0);
+  if(base.area&&!base.spread)x+=0;if(base.drift)x+=Math.sin(age*2+k)*base.drift;
+  const size=fx.size*(.6+.8*r())*Math.max(.05,1+(base.grow||0)*u);let alpha=(base.alpha??1)*(1-u)*(u<.1?u/.1:1);
+  if(base.twinkle)alpha*=.5+.5*Math.sin(age*25+k);
+  out.push({x,y,size,alpha:Math.max(0,alpha),color:mixHex(fx.color,fx.color2,u),vx:Math.cos(a)*v,vy:Math.sin(a)*v+base.gravity*age});
+ };
+ if(base.burst){for(let k=0;k<fx.rate;k++)one(k,0);return out}
+ const first=Math.max(0,Math.floor((t-base.life*1.3)*fx.rate)),last=Math.floor(Math.min(t,stop)*fx.rate);
+ for(let k=first;k<=last;k++)one(k,k/fx.rate);
+ return out;
+}
+/** A lightning bolt at a frame: a jagged line (points) going down the part's height, with branches; new every 2
+ *  frames, `null` between strikes (one strike in `rate` per second ≈ flicker). */
+export function lightning(doc,part,frame){
+ const fx=part.fx;if(!fx||!FX[fx.type].lightning||frame<fx.start||(fx.end>fx.start&&frame>fx.end))return null;
+ const tick=Math.floor((frame-fx.start)/2),r=random((fx.seed*31+tick*977)|0);if(r()>Math.min(1,fx.rate/12))return null;
+ const bolt=(x,y,len,depth)=>{const pts=[[x,y]],n=12;for(let i=1;i<=n;i++)pts.push([x+(r()-.5)*part.w*.5*(i<n?1:.2),y+len*i/n]);return {pts,depth}};
+ const main=bolt(0,-part.h/2,part.h,0),out=[main];for(let b=0;b<3;b++){const at=main.pts[2+Math.floor(r()*8)];out.push(bolt(at[0],at[1],part.h*(.2+.25*r()),1))}
+ return out;
+}
+
 // ---- Camera and shots (WA.05) -------------------------------------------------------------------------------------
 // The camera is a part of kind `camera` (never drawn): x, y = the point it looks at, rot = its roll, sx = zoom
 // (2 = twice as close). Its keys never cross a shot boundary: a new shot is a cut. Each root part has a parallax
@@ -100,7 +164,7 @@ export const cameraOf=doc=>doc.parts.find(p=>p.kind==='camera')||null;
 /** The camera, created (centred, zoom 1) if the animation has none yet. */
 export function ensureCamera(doc){
  let cam=cameraOf(doc);if(cam)return cam;
- cam={id:newId('camera'),name:'Caméra',kind:'camera',parent:null,w:doc.width,h:doc.height,color:'#bbf45b',radius:0,pivot:[.5,.5],x:doc.width/2,y:doc.height/2,rot:0,sx:1,sy:1,z:1e6,parallax:1};
+ cam={id:newId('camera'),name:'Caméra',kind:'camera',parent:null,w:doc.width,h:doc.height,color:'#bbf45b',radius:0,pivot:[.5,.5],x:doc.width/2,y:doc.height/2,rot:0,sx:1,sy:1,op:1,z:1e6,parallax:1,blend:'normal',blur:0};
  doc.parts.push(cam);return cam;
 }
 const cleanShots=doc=>{const seen=new Set();doc.shots=doc.shots.filter(s=>s.f<doc.frames&&!seen.has(s.f)&&seen.add(s.f)).sort((a,b)=>a.f-b.f);if(doc.shots[0]?.f!==0)doc.shots.unshift({f:0,name:'Plan 1'})};
@@ -266,7 +330,8 @@ export function readCutout(value){
   if(!p||typeof p.id!=='string'||ids.has(p.id)||!KINDS.includes(p.kind))continue;
   const part={id:p.id.slice(0,64),name:String(p.name||'Pièce').slice(0,48),kind:p.kind,parent:typeof p.parent==='string'?p.parent:null,
    w:clamp(num(p.w,100),1,8192),h:clamp(num(p.h,100),1,8192),color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#e2483d',radius:clamp(num(p.radius,.2),0,.5),
-   pivot:[num(p.pivot?.[0],.5),num(p.pivot?.[1],.5)],x:num(p.x,0),y:num(p.y,0),rot:num(p.rot,0),sx:num(p.sx,1),sy:num(p.sy,1),z:num(p.z,0),parallax:clamp(num(p.parallax,1),0,5)};
+   pivot:[num(p.pivot?.[0],.5),num(p.pivot?.[1],.5)],x:num(p.x,0),y:num(p.y,0),rot:num(p.rot,0),sx:num(p.sx,1),sy:num(p.sy,1),op:clamp(num(p.op,1),0,1),z:num(p.z,0),parallax:clamp(num(p.parallax,1),0,5)};
+  look(part,p);
   if(part.kind==='camera'){if(doc.parts.some(q=>q.kind==='camera'))continue;part.parent=null}
   if(part.kind==='image'&&typeof p.image==='string'&&p.image.startsWith('data:image/'))part.image=p.image;
   if(part.kind==='mouth'){part.images={};for(const m of MOUTHS){const src=p.images?.[m];if(typeof src==='string'&&src.startsWith('data:image/'))part.images[m]=src}}

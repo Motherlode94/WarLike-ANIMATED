@@ -1,5 +1,5 @@
 // WarLike ANIMATED — draws a 2D cut-out puppet at a frame (WA.04).
-import {worldMatrices,drawOrder,mouthAt,cameraOf,viewMatrix,invert,apply,shotAt} from './cutout-model.js';
+import {worldMatrices,drawOrder,mouthAt,cameraOf,viewMatrix,invert,apply,shotAt,poseOf,partById,particles,lightning,FX} from './cutout-model.js';
 
 const images=new Map();
 /** The loaded image of a data URL (null until it has loaded; `onload` redraws). */
@@ -12,6 +12,27 @@ export function imageOf(src,onload){
 export function preloadImages(doc){
  const sources=doc.parts.flatMap(p=>[p.image,...Object.values(p.images||{})]).filter(Boolean);
  return Promise.all(sources.map(src=>{imageOf(src);const img=images.get(src);return img.decode?.().catch(()=>{})}));
+}
+// An image without its key colour (green / blue screen), cached per image and key.
+const keyed=new Map();
+function keyedImage(img,src,key){
+ const id=src.length+':'+src.slice(-64)+key.color+key.tolerance;let c=keyed.get(id);if(c)return c;
+ c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const g=c.getContext('2d');g.drawImage(img,0,0);
+ const d=g.getImageData(0,0,c.width,c.height),k=[1,3,5].map(i=>parseInt(key.color.slice(i,i+2),16)),limit=key.tolerance*441.7,soft=44;
+ for(let i=0;i<d.data.length;i+=4){const dist=Math.hypot(d.data[i]-k[0],d.data[i+1]-k[1],d.data[i+2]-k[2]);if(dist<limit+soft)d.data[i+3]*=Math.max(0,(dist-limit)/soft)}
+ g.putImageData(d,0,0);keyed.set(id,c);return c;
+}
+const COMPOSITE={add:'lighter',screen:'screen',multiply:'multiply'};
+function drawFx(g,doc,part,frame,scale){
+ const base=FX[part.fx.type],px=1/scale;
+ if(base.lightning){const bolts=lightning(doc,part,frame);if(!bolts)return;g.lineCap='round';g.lineJoin='round';g.shadowColor=part.fx.color2;g.shadowBlur=24;
+  for(const b of bolts){g.strokeStyle=part.fx.color;g.lineWidth=Math.max(px,part.fx.size*(b.depth?.45:1));g.beginPath();b.pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.stroke()}g.shadowBlur=0;return}
+ for(const p of particles(doc,part,frame)){
+  if(p.alpha<=.003)continue;const a=g.globalAlpha;g.globalAlpha=a*p.alpha;
+  if(base.streak){g.strokeStyle=p.color;g.lineWidth=Math.max(px,p.size);g.lineCap='round';g.beginPath();g.moveTo(p.x,p.y);g.lineTo(p.x-p.vx*.035,p.y-p.vy*.035);g.stroke()}
+  else{const r=Math.max(px,p.size/2),gr=g.createRadialGradient(p.x,p.y,0,p.x,p.y,r);gr.addColorStop(0,p.color);gr.addColorStop(.45,p.color+'cc');gr.addColorStop(1,p.color+'00');g.fillStyle=gr;g.fillRect(p.x-r,p.y-r,r*2,r*2)}
+  g.globalAlpha=a;
+ }
 }
 function roundRect(g,x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
 /** A mouth shape drawn in a w × h box centred on 0, 0. */
@@ -38,14 +59,18 @@ export function renderCutout(canvas,doc,{frame=0,scale=1,selected=null,onload=nu
  if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
  const g=canvas.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,w,h);
  if(background){g.fillStyle=doc.background;g.fillRect(0,0,w,h)}
- const world=worldMatrices(doc,frame,{view}),mouth=mouthAt(doc,frame);
+ const world=worldMatrices(doc,frame,{view}),mouth=mouthAt(doc,frame),alpha=new Map();
+ const opacity=(part,depth=0)=>{if(alpha.has(part.id))return alpha.get(part.id);const own=Math.min(1,Math.max(0,poseOf(doc,part.id,frame).op??1)),up=part.parent&&depth<500?opacity(partById(doc,part.parent),depth+1):1;alpha.set(part.id,own*up);return own*up};
  for(const part of drawOrder(doc)){if(part.kind==='camera')continue;
+  const op=opacity(part);if(op<=0)continue;g.save();g.globalAlpha=op;g.globalCompositeOperation=COMPOSITE[part.blend]||'source-over';if(part.blur>0)g.filter='blur('+(part.blur*scale).toFixed(2)+'px)';
   const m=world.get(part.id);g.setTransform(m[0]*scale,m[1]*scale,m[2]*scale,m[3]*scale,m[4]*scale,m[5]*scale);
   const x=-part.pivot[0]*part.w,y=-part.pivot[1]*part.h;
   if(part.kind==='rect'){g.fillStyle=part.color;roundRect(g,x,y,part.w,part.h,part.radius*Math.min(part.w,part.h));g.fill()}
   else if(part.kind==='ellipse'){g.fillStyle=part.color;g.beginPath();g.ellipse(x+part.w/2,y+part.h/2,part.w/2,part.h/2,0,0,Math.PI*2);g.fill()}
-  else if(part.kind==='image'){const img=imageOf(part.image,onload);if(img)g.drawImage(img,x,y,part.w,part.h);else{g.strokeStyle='#9aa6b8';g.setLineDash([6,4]);g.strokeRect(x,y,part.w,part.h);g.setLineDash([])}}
+  else if(part.kind==='image'){const img=imageOf(part.image,onload);if(img)g.drawImage(part.key?keyedImage(img,part.image,part.key):img,x,y,part.w,part.h);else{g.strokeStyle='#9aa6b8';g.setLineDash([6,4]);g.strokeRect(x,y,part.w,part.h);g.setLineDash([])}}
   else if(part.kind==='mouth'){const img=imageOf(part.images?.[mouth],onload);if(img)g.drawImage(img,x,y,part.w,part.h);else{g.save();g.translate(x+part.w/2,y+part.h/2);drawMouth(g,mouth,part.w,part.h,part.color);g.restore()}}
+  else if(part.kind==='fx')drawFx(g,doc,part,frame,Math.hypot(m[0],m[1])*scale);
+  g.restore();
  }
  const cam=cameraOf(doc);
  if(cam&&!view&&outline){
