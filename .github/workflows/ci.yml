@@ -8,7 +8,7 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,8 +17,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - name: Browser test (load, pose, play, export GLB + WarLike Store entry, reload, phone)
+      - name: Install Chromium (OS packages once, download retried)
+        run: bash .github/scripts/install-chromium.sh
+      - name: Browser test (3D, film camera, 2D drawing, puppet, lipsync, sound, 2D camera, renders, phone)
+        timeout-minutes: 10
         run: node scripts/test-browser.mjs
       - name: Upload screenshots and exported files
         if: always()
