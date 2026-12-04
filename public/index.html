@@ -54,6 +54,12 @@
   <div class="row"><button id="interpBone" type="button">Sur l'os sélectionné</button><button id="interpAll" type="button">Sur tous les os à cet instant</button></div>
   <label class="check"><input id="autoKey" type="checkbox"> Clé automatique en tournant un os</label>
   <label class="check"><input id="keyPosition" type="checkbox"> Enregistrer aussi la position (la racine l'est toujours)</label>
+  <h2>Caméra du film</h2>
+  <label class="check"><input id="camLook" type="checkbox"> Regarder par la caméra du film</label>
+  <div class="row"><label>Focale (mm) <input id="camFocal" type="number" min="8" max="600" step="1" value="35" title="24 = grand angle, 50 = normal, 85 et plus = téléobjectif"></label></div>
+  <div class="row"><button id="camKey" type="button" title="Garde la vue actuelle comme clé de la caméra">Clé caméra (vue actuelle)</button><button id="camDelete" type="button">Retirer</button></div>
+  <div class="row"><select id="camMove" aria-label="Mouvement de caméra"></select><button id="camMoveGo" type="button">Créer le mouvement</button></div>
+  <small class="hint">Cadre la vue à la souris, puis « Clé caméra » à chaque instant. La caméra reste dans le projet (film) : le GLB du Store garde les clips du personnage.</small>
   <h2>WarLike Store</h2>
   <label>Nom <input id="storeName" type="text" maxlength="80" placeholder="Nom dans le Store"></label>
   <label>Auteur <input id="storeAuthor" type="text" maxlength="80"></label>

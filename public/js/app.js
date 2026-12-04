@@ -6,6 +6,7 @@ import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject,sample,ease,setInterpolation,interpolationAt} from './clip-model.js';
+import {setCameraKey,removeCameraKey,setCameraInterpolation,sampleCamera,cameraMove,readCamera,fovFromFocal,focalFromFov,MOVES} from './camera-model.js';
 import {storeEntry,storeManifest,normalizedSize,STORE_CATEGORIES} from './store-manifest.js';
 
 const $=id=>document.getElementById(id);
@@ -31,11 +32,29 @@ const clock=new THREE.Clock();
 function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/Math.max(1,r.height);camera.updateProjectionMatrix()}
 new ResizeObserver(resize).observe(view);resize();
 renderer.setAnimationLoop(()=>{
- const dt=clock.getDelta();orbit.update();
+ const dt=clock.getDelta();
  if(app.playing&&app.clip){app.time+=dt;if(app.time>app.clip.duration){if(app.loop)app.time%=app.clip.duration;else{app.time=app.clip.duration;app.playing=false;syncPlay()}}poseAt(app.time);drawTimeline()}
+ if(!filmView())orbit.update();
  renderer.render(scene,camera);
 });
 const status=text=>{app.status=text;$('status').textContent=text};
+// ---- Film camera (WA.05): keys on the clip; « Regarder par la caméra du film » drives the view -----------------------
+camera.fov=fovFromFocal(35);camera.updateProjectionMatrix();
+function filmView(){
+ const film=$('camLook').checked&&app.clip?sampleCamera(app.clip,app.time):null;if(!film)return false;
+ camera.position.set(...film.p);orbit.target.set(...film.target);camera.lookAt(orbit.target);
+ const fov=fovFromFocal(film.focal);if(Math.abs(camera.fov-fov)>1e-6){camera.fov=fov;camera.updateProjectionMatrix()}
+ if(document.activeElement!==$('camFocal'))$('camFocal').value=String(Math.round(film.focal));return true;
+}
+const currentView=()=>({p:camera.position.toArray(),target:orbit.target.toArray(),focal:Number($('camFocal').value)||35});
+$('camFocal').onchange=()=>{const mm=Math.min(600,Math.max(8,Number($('camFocal').value)||35));$('camFocal').value=String(mm);camera.fov=fovFromFocal(mm);camera.updateProjectionMatrix()};
+$('camKey').onclick=()=>{if(!app.clip)return;const t=setCameraKey(app.clip,snapped(app.time),currentView());status('Clé caméra à '+t.toFixed(2)+' s ('+app.clip.camera.length+' clé(s))');drawTimeline();save()};
+$('camDelete').onclick=()=>{if(!app.clip)return;status(removeCameraKey(app.clip,snapped(app.time))?'Clé caméra retirée':'Aucune clé caméra à cet instant');drawTimeline();save()};
+$('camMove').replaceChildren(...Object.entries(MOVES).map(([k,v])=>new Option(v,k)));
+$('camMoveGo').onclick=()=>{if(!app.clip)return;const n=cameraMove(app.clip,$('camMove').value,currentView());$('camLook').checked=true;setTime(0);
+ status('Caméra : '+$('camMove').selectedOptions[0].text+' sur '+app.clip.duration.toFixed(2)+' s ('+n+' clés)');save()};
+$('camLook').onchange=()=>{if($('camLook').checked&&!app.clip?.camera?.length)status('Ce clip n’a pas encore de caméra : cadre la vue puis « Clé caméra ».');drawTimeline()};
+app.camera=camera;app.orbit=orbit;app.focalFromFov=focalFromFov;
 
 // ---- Model --------------------------------------------------------------------------------------------------------
 async function loadModel(source,name){
@@ -83,7 +102,7 @@ $('clipNew').onclick=()=>{const c=createClip(uniqueClipName(app.clips,'Nouvelle 
 $('clipDuplicate').onclick=()=>{if(!app.clip)return;const c=structuredClone(app.clip);c.name=uniqueClipName(app.clips,app.clip.name+' copie');app.clips.push(c);selectClip(c)};
 $('clipDelete').onclick=()=>{if(!app.clip||!confirm('Supprimer le clip « '+app.clip.name+' » ?'))return;app.clips.splice(app.clips.indexOf(app.clip),1);if(!app.clips.length)app.clips.push(createClip('Nouvelle animation'));selectClip(app.clips[0])};
 $('clipName').onchange=()=>{if(!app.clip)return;app.clip.name=uniqueClipName(app.clips.filter(c=>c!==app.clip),$('clipName').value);renderClips();save()};
-$('clipDuration').onchange=()=>{if(!app.clip)return;setDuration(app.clip,Number($('clipDuration').value));app.time=Math.min(app.time,app.clip.duration);renderClips();poseAt(app.time);drawTimeline();save()};
+$('clipDuration').onchange=()=>{if(!app.clip)return;setDuration(app.clip,Number($('clipDuration').value));if(app.clip.camera){app.clip.camera=app.clip.camera.filter(k=>k.t<=app.clip.duration+1e-6);if(!app.clip.camera.length)delete app.clip.camera}app.time=Math.min(app.time,app.clip.duration);renderClips();poseAt(app.time);drawTimeline();save()};
 $('clipFps').onchange=()=>{if(!app.clip)return;app.clip.fps=Math.max(1,Math.min(120,Math.round(Number($('clipFps').value)||30)));renderClips();drawTimeline();save()};
 
 // ---- Bones --------------------------------------------------------------------------------------------------------
@@ -135,6 +154,7 @@ function drawTimeline(){
  const curves=$('curveView').checked&&drawCurves(g,w,h,x);
  if(!curves){for(const t of keyTimes(app.clip))drawKey(g,x(t),h*.68,4*k,'#566275');
  if(app.bone)for(const t of keyTimes(app.clip,app.bone.name))drawKey(g,x(t),h*.68,6*k,'#ffcf4a')}
+ g.fillStyle='#4fd1ff';for(const c of app.clip.camera||[])g.fillRect(x(c.t)-4*k,h*.86,8*k,6*k);
  g.strokeStyle='#5be3a0';g.lineWidth=2*k;g.beginPath();g.moveTo(x(app.time),0);g.lineTo(x(app.time),h);g.stroke();
  showInterpolation();
  $('timeLabel').textContent=app.time.toFixed(2)+' / '+app.clip.duration.toFixed(2)+' s · image '+Math.round(app.time*app.clip.fps);
@@ -154,7 +174,7 @@ function showInterpolation(){
 }
 function applyInterpolation(all){
  if(!app.clip)return;const t=snapped(app.time),i=$('interpolation').value;let changed=0;
- try{for(const b of all?app.bones:app.bone?[app.bone]:[])changed+=setInterpolation(app.clip,b.name,t,i,i==='bezier'?handles():null)}catch(e){status(e.message);return}
+ try{for(const b of all?app.bones:app.bone?[app.bone]:[])changed+=setInterpolation(app.clip,b.name,t,i,i==='bezier'?handles():null);if(all)changed+=setCameraInterpolation(app.clip,t,i,i==='bezier'?handles():null)}catch(e){status(e.message);return}
  status(changed?changed+' clé(s) : courbe « '+$('interpolation').selectedOptions[0].text+' »':'Aucune clé à cet instant : pose d’abord une clé.');poseAt(app.time);drawTimeline();save();
 }
 $('interpolation').onchange=()=>{$('bezierRow').hidden=$('interpolation').value!=='bezier';drawEase()};
@@ -181,7 +201,7 @@ new ResizeObserver(drawTimeline).observe(timeline);
 function save(){try{localStorage.setItem(PROJECT_KEY,JSON.stringify(projectData({model:app.modelName,clips:app.clips})))}catch{}}
 const download=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('projectSave').onclick=()=>download(new Blob([JSON.stringify(projectData({model:app.modelName,clips:app.clips}),null,1)],{type:'application/json'}),fileBase()+'.animated.json');
-$('projectOpen').onchange=async()=>{const file=$('projectOpen').files[0];if(!file)return;try{const p=readProject(JSON.parse(await file.text()));app.clips=p.clips.length?p.clips:[createClip('Nouvelle animation')];selectClip(app.clips[0]);renderBones();status('Projet ouvert : '+app.clips.length+' clip(s)'+(p.model&&p.model!==app.modelName?' (créé pour '+p.model+')':''))}catch(e){status(e.message)}finally{$('projectOpen').value=''}};
+$('projectOpen').onchange=async()=>{const file=$('projectOpen').files[0];if(!file)return;try{const p=readProject(JSON.parse(await file.text()),{camera:readCamera});app.clips=p.clips.length?p.clips:[createClip('Nouvelle animation')];selectClip(app.clips[0]);renderBones();status('Projet ouvert : '+app.clips.length+' clip(s)'+(p.model&&p.model!==app.modelName?' (créé pour '+p.model+')':''))}catch(e){status(e.message)}finally{$('projectOpen').value=''}};
 const fileBase=()=>(app.modelName||'animation').replace(/\.glb$/i,'').replace(/[^\p{L}\p{N}_-]+/gu,'-');
 
 // ---- Export: GLB with every clip, and its WarLike Store entry ----------------------------------------------------
@@ -216,7 +236,7 @@ addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea')||!do
 app.loadModel=loadModel;app.setTime=setTime;app.selectBone=name=>selectBone(app.bones.find(b=>b.name===name)||null);app.addKey=addKey;app.selectClip=i=>selectClip(app.clips[i]);app.applyInterpolation=applyInterpolation;
 // The clips are saved in this browser after each change. Opening a model keeps the previous work aside:
 // « Reprendre le travail enregistré » puts those clips back on the open model.
-function savedWork(){try{return readProject(JSON.parse(localStorage.getItem(PROJECT_KEY)||'null'))}catch{return null}}
+function savedWork(){try{return readProject(JSON.parse(localStorage.getItem(PROJECT_KEY)||'null'),{camera:readCamera})}catch{return null}}
 let pending=savedWork();
 function syncResume(){const w=pending;$('resume').hidden=!w?.clips.length||!app.model;if(w)$('resume').textContent='Reprendre le travail enregistré ('+w.clips.length+' clip(s)'+(w.model?' · '+w.model:'')+')'}
 $('resume').onclick=()=>{const w=pending;if(!w||!app.model)return;app.clips=w.clips.length?w.clips:[createClip('Nouvelle animation')];pending=null;selectClip(app.clips[0]);renderBones();status('Travail repris : '+app.clips.length+' clip(s)');syncResume()};

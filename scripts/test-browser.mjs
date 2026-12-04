@@ -92,6 +92,28 @@ try{
  const resumed=await page.evaluate(b=>{const a=globalThis.warlikeAnimated,c=a.clips.find(x=>x.name==='Salut');return c?c.tracks[b]?.rotation?.length:0},bone);
  assert.equal(resumed,2,'the clip « Salut » and its keys come back after a reload');
  report.checks.push('Reload: « Reprendre le travail enregistré » brought back « Salut » and its 2 keys');
+ // 6b. WA.05 — film camera in 3D: focal from the panel, a key from the view at 0 s, orbit the view with the mouse, a
+ // key at the end, the view follows the camera in between, a classic move (orbit), kept after a reload.
+ await page.evaluate(()=>globalThis.warlikeAnimated.setTime(0));
+ await page.fill('#camFocal','50');await page.dispatchEvent('#camFocal','change');await page.click('#camKey');
+ await page.evaluate(()=>globalThis.warlikeAnimated.setTime(globalThis.warlikeAnimated.clip.duration));
+ const vp=await page.locator('#viewport canvas').boundingBox();
+ await page.mouse.move(vp.x+vp.width*.92,vp.y+vp.height*.85);await page.mouse.down();await page.mouse.move(vp.x+vp.width*.86,vp.y+vp.height*.85,{steps:12});await page.mouse.up();
+ await page.waitForTimeout(400);await page.click('#camKey');
+ const film=await page.evaluate(async()=>{const a=globalThis.warlikeAnimated,{sampleCamera}=await import('./js/camera-model.js');const k=a.clip.camera;
+  a.setTime(a.clip.duration/2);return {n:k.length,focal:k.map(x=>x.focal),moved:Math.hypot(...k[0].p.map((v,j)=>v-k[1].p[j])),mid:sampleCamera(a.clip,a.clip.duration/2).p}});
+ assert.equal(film.n,2);assert.deepEqual(film.focal,[50,50]);assert.ok(film.moved>.3,'the mouse moved the view between the two keys: '+film.moved);
+ await page.check('#camLook');await page.waitForTimeout(150);
+ const through=await page.evaluate(()=>{const a=globalThis.warlikeAnimated;return {p:a.camera.position.toArray(),focal:a.focalFromFov(a.camera.fov)}});
+ assert.ok(through.p.every((v,j)=>Math.abs(v-film.mid[j])<1e-6)&&Math.abs(through.focal-50)<1e-6,'the view is the film camera, halfway: '+JSON.stringify([through,film.mid]));
+ await page.selectOption('#camMove','orbit');await page.click('#camMoveGo');
+ const orbitKeys=await page.evaluate(()=>globalThis.warlikeAnimated.clip.camera.length);assert.equal(orbitKeys,5,'the orbit is 5 keys');
+ await page.click('#play');await page.waitForTimeout(500);await page.click('#play');
+ await page.screenshot({path:path.join(out,'camera3d.png')});
+ const kept=await page.evaluate(()=>JSON.parse(localStorage.getItem('warlike.animated.autosave.v1')).clips.find(c=>c.camera)?.camera.length);
+ assert.equal(kept,5,'the film camera is saved with the work');
+ await page.uncheck('#camLook');
+ report.checks.push(`Caméra 3D: focal 50 mm, keys from the view at 0 s and after a mouse orbit (moved ${film.moved.toFixed(2)}), view through the camera halfway, « Orbite 90° » = ${orbitKeys} keys, saved with the work`);
  // 7. WA.03 — 2D frame by frame: draw with the mouse, a new drawing with onion skin, exposure, playback, undo,
  // the work back after a reload.
  await page.click('#mode2d');await page.waitForFunction(()=>globalThis.warlikeDraw?.doc);

@@ -28,6 +28,8 @@ Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et 
 
 Entre deux clés, les rotations sont interpolées (slerp) et les positions de façon linéaire.
 
+**Caméra du film (3D)** : focale en mm (24 grand angle, 50 normal, 85 et plus téléobjectif), **Clé caméra** depuis la vue cadrée à la souris, **Regarder par la caméra du film** pendant la lecture, et mouvements tout faits sur la durée du clip : travelling avant, travelling latéral, orbite 90°, grue (plongée), zoom avant. Les clés caméra suivent les mêmes courbes que les os et apparaissent en bleu sur la timeline. La caméra est gardée dans le projet ; le GLB et le pack Store ne gardent que les clips du personnage.
+
 ### Dessin 2D image par image (cartoon, anime)
 
 | Étape | Dans l'interface |
@@ -99,7 +101,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.02** ✓ | Courbes d'animation : interpolation par clé (constante, linéaire, Bézier), éditeur de courbes, ease in / out | Tous |
 | **WA.03** ✓ | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
 | **WA.04** ✓ | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
-| **WA.05** ✓ (2D) | **Scène et caméra** : plans, caméra 2D (pan, zoom, rotation), parallaxe multiplan, décors. Caméra 3D (focale, mouvements) : suite du lot | Films |
+| **WA.05** ✓ | **Scène et caméra** : plans, caméra 2D (pan, zoom, rotation), parallaxe multiplan, décors ; caméra 3D du film (focale, clés, mouvements classiques) | Films |
 | WA.06 | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
 | WA.07 | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
 | WA.08 | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |

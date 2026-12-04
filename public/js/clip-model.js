@@ -134,12 +134,15 @@ export function clipFromTracks(name,duration,tracks,{fps=30}={}){
 
 /** A saved project: the model's name and the clips. */
 export function projectData({model='',clips=[]}){return {schema:PROJECT_SCHEMA,model:String(model).slice(0,200),clips:structuredClone(clips)}}
-export function readProject(value){
+/** Reads a saved project. `camera(keys, duration)` checks a clip's film camera (camera-model.js readCamera); without
+ *  it the camera is dropped. */
+export function readProject(value,{camera=null}={}){
  if(!value||value.schema!==PROJECT_SCHEMA||!Array.isArray(value.clips))throw Error('Projet WarLike ANIMATED invalide.');
  const clips=[];
  for(const c of value.clips.slice(0,64)){
   const clip=createClip(c?.name,{duration:c?.duration,fps:c?.fps});
   for(const [bone,track] of Object.entries(c?.tracks||{}))for(const [p,keys] of Object.entries(track||{}))if(PROPERTIES[p]&&Array.isArray(keys))for(const k of keys)try{const t=setKey(clip,bone,p,k.t,k.v);if(INTERPOLATIONS.includes(k.i)&&k.i!=='linear')try{setInterpolation(clip,bone,t,k.i,k.b,p)}catch{}}catch{}
+  const film=camera?.(c?.camera,clip.duration);if(film)clip.camera=film;
   clip.name=uniqueClipName(clips,clip.name);clips.push(clip);
  }
  return {model:String(value.model||''),clips};
