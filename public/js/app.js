@@ -7,6 +7,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject,sample,ease,setInterpolation,interpolationAt} from './clip-model.js';
 import {setCameraKey,removeCameraKey,setCameraInterpolation,sampleCamera,cameraMove,readCamera,fovFromFocal,focalFromFov,MOVES} from './camera-model.js';
+import {wireRender} from './render-ui.js';
 import {storeEntry,storeManifest,normalizedSize,STORE_CATEGORIES} from './store-manifest.js';
 
 const $=id=>document.getElementById(id);
@@ -32,7 +33,7 @@ const clock=new THREE.Clock();
 function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/Math.max(1,r.height);camera.updateProjectionMatrix()}
 new ResizeObserver(resize).observe(view);resize();
 renderer.setAnimationLoop(()=>{
- const dt=clock.getDelta();
+ const dt=clock.getDelta();if(app.rendering)return;
  if(app.playing&&app.clip){app.time+=dt;if(app.time>app.clip.duration){if(app.loop)app.time%=app.clip.duration;else{app.time=app.clip.duration;app.playing=false;syncPlay()}}poseAt(app.time);drawTimeline()}
  if(!filmView())orbit.update();
  renderer.render(scene,camera);
@@ -55,6 +56,14 @@ $('camMoveGo').onclick=()=>{if(!app.clip)return;const n=cameraMove(app.clip,$('c
  status('Caméra : '+$('camMove').selectedOptions[0].text+' sur '+app.clip.duration.toFixed(2)+' s ('+n+' clés)');save()};
 $('camLook').onchange=()=>{if($('camLook').checked&&!app.clip?.camera?.length)status('Ce clip n’a pas encore de caméra : cadre la vue puis « Clé caméra ».');drawTimeline()};
 app.camera=camera;app.orbit=orbit;app.focalFromFov=focalFromFov;
+// ---- Render (WA.07): the clip seen through the film camera (or the current view), without the editing helpers ------
+let before=null;
+wireRender('anim',()=>app.model&&app.clip&&{name:fileBase()+'-'+app.clip.name.replace(/[^\p{L}\p{N}_-]+/gu,'-'),width:1280,height:720,fps:app.clip.fps,count:Math.max(1,Math.round(app.clip.duration*app.clip.fps)),
+ prepare:()=>{app.playing=false;syncPlay();app.rendering=true;const helpers=[gizmo.getHelper(),grid,skeletonHelper].filter(Boolean);
+  before={time:app.time,size:renderer.getSize(new THREE.Vector2()),ratio:renderer.getPixelRatio(),visible:helpers.map(h=>[h,h.visible])};for(const h of helpers)h.visible=false},
+ draw:(canvas,i,scale)=>{const w=Math.round(1280*scale),h=Math.round(720*scale);if(renderer.domElement.width!==w||renderer.domElement.height!==h){renderer.setPixelRatio(1);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+  app.time=Math.min(app.clip.duration,i/app.clip.fps);poseAt(app.time);filmView();renderer.render(scene,camera);canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(renderer.domElement,0,0)},
+ done:()=>{if(!before)return;for(const [h,v] of before.visible)h.visible=v;renderer.setPixelRatio(before.ratio);resize();app.rendering=false;setTime(before.time);before=null}},status);
 
 // ---- Model --------------------------------------------------------------------------------------------------------
 async function loadModel(source,name){

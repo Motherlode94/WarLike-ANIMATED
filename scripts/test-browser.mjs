@@ -19,6 +19,16 @@ const server=createServer(async(req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const url='http://127.0.0.1:'+server.address().port+'/';
 const report={result:'FAIL',checks:[],errors:[]};
+// WA.07: runs a render from a workspace's « Rendu » panel and returns what it made (bytes read back in the page).
+async function render(page,prefix,kind,scale='0.25'){
+ await page.evaluate(()=>{globalThis.warlikeRender=null});await page.selectOption('#'+prefix+'RenderScale',scale);
+ await page.click('#'+prefix+'Render'+{webm:'Webm',gif:'Gif',png:'Png'}[kind]);
+ await page.waitForFunction(()=>globalThis.warlikeRender,null,{timeout:120000});
+ return page.evaluate(async()=>{const r=globalThis.warlikeRender,b=new Uint8Array(await r.blob.arrayBuffer());
+  let bin='';for(let i=0;i<b.length;i+=32768)bin+=String.fromCharCode(...b.subarray(i,i+32768));
+  return {data:btoa(bin),file:r.file,bytes:r.bytes,width:r.width,height:r.height,count:r.count,head:String.fromCharCode(...b.slice(0,6)),opus:new TextDecoder('latin1').decode(b.slice(0,4096)).includes('A_OPUS'),
+   zipEntries:r.kind==='png'?new DataView(b.buffer).getUint16(b.length-12,true):null}}).then(async r=>{await writeFile(path.join(out,'render-'+prefix+'.'+(kind==='png'?'zip':kind)),Buffer.from(r.data,'base64'));delete r.data;return r});
+}
 let browser;
 try{
  browser=await chromium.launch({headless:true,...(process.env.WARLIKE_CHROMIUM?{executablePath:process.env.WARLIKE_CHROMIUM}:{}),args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -113,6 +123,9 @@ try{
  const kept=await page.evaluate(()=>JSON.parse(localStorage.getItem('warlike.animated.autosave.v1')).clips.find(c=>c.camera)?.camera.length);
  assert.equal(kept,5,'the film camera is saved with the work');
  await page.uncheck('#camLook');
+ const gif3d=await render(page,'anim','gif');
+ assert.ok(gif3d.head==='GIF89a'&&gif3d.width===320&&gif3d.count>=10,'3D clip rendered to a GIF: '+JSON.stringify(gif3d));
+ report.checks.push(`Rendu 3D: GIF ${gif3d.width} × ${gif3d.height}, ${gif3d.count} images, ${gif3d.bytes} octets`);
  report.checks.push(`Caméra 3D: focal 50 mm, keys from the view at 0 s and after a mouse orbit (moved ${film.moved.toFixed(2)}), view through the camera halfway, « Orbite 90° » = ${orbitKeys} keys, saved with the work`);
  // 7. WA.03 — 2D frame by frame: draw with the mouse, a new drawing with onion skin, exposure, playback, undo,
  // the work back after a reload.
@@ -139,6 +152,9 @@ try{
  await page.reload();await page.waitForSelector('body[data-ready="true"]');await page.click('#mode2d');
  const back=await page.waitForFunction(()=>{const d=globalThis.warlikeDraw?.doc;return d?{frames:d.frames.length,total:d.frames.reduce((n,f)=>n+f.hold,0)}:null}).then(h=>h.jsonValue());
  assert.deepEqual(back,{frames:2,total:3},'the 2D work is back after a reload');
+ const zip2d=await render(page,'draw','png');
+ assert.ok(zip2d.head.startsWith('PK')&&zip2d.zipEntries===3,'the 2D drawing rendered to 3 PNG images (exposure kept): '+JSON.stringify(zip2d));
+ report.checks.push(`Rendu 2D: zip of ${zip2d.zipEntries} PNG images (2 drawings, one held 2 frames)`);
  report.checks.push(`2D: stroke drawn (${ink}), onion skin red (${onion}), 2 drawings / 3 frames (on twos), playback, Ctrl+Z / Ctrl+Y, work back after reload`);
  // 8. WA.04 — cut-out puppet: pick an arm on the scene, turn it (auto key) at two frames, the pose in between is
  // interpolated, move the torso, lipsync from text and from a sound, undo / redo, the work back after a reload.
@@ -226,6 +242,11 @@ try{
  const shots=await page.evaluate(()=>globalThis.warlikeCutout.doc.shots.map(s=>s.f+':'+s.name).join(' | '));
  assert.equal(shots,'0:Plan 1 | 12:Gros plan');
  await page.click('#cutCamView');await page.screenshot({path:path.join(out,'camera.png')});await page.click('#cutCamView');
+ const video=await render(page,'cut','webm');
+ assert.ok(video.head.charCodeAt(0)===0x1a&&video.width===320&&video.count===48&&video.opus&&video.bytes>2000,'the puppet rendered to a WebM with its sound: '+JSON.stringify(video));
+ const gifCut=await render(page,'cut','gif','1');
+ assert.ok(gifCut.head==='GIF89a'&&gifCut.width===640,'GIF capped at 640 px wide: '+JSON.stringify(gifCut));
+ report.checks.push(`Rendu Pantin: WebM ${video.width} × ${video.height}, ${video.count} images with the sound (Opus), ${video.bytes} octets; GIF ${gifCut.width} × ${gifCut.height}`);
  report.checks.push(`Caméra 2D: zoom 2 from the Inspector, pan by dragging (sky ${pan.sky} px, hills ${pan.hills} px, puppet ${pan.torso} px: parallax), keys ${camKeys}, shots « ${shots} », frame shown on the sheet`);
  await page.click('#mode3d');
  // 6. Phone layout.

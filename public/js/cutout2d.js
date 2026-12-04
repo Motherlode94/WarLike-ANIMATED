@@ -4,7 +4,8 @@
 import {createCutout,addPart,partById,removePart,setParent,isDescendant,editProp,keyPart,removeKeys,keyFrames,setInterpolation,interpolationAt,setFrames,movePivot,
  poseOf,worldMatrices,invert,apply,hitTest,mouthAt,setMouth,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,addSampleSet,readCutout,MOUTHS,
  ensureCamera,cameraOf,shotAt,addShot,removeShot,viewMatrix,addSound,soundById,removeSound,moveSound,soundEnd,lipsyncSound,soundMarks} from './cutout-model.js';
-import {renderCutout,drawMouth} from './cutout-render.js';
+import {renderCutout,drawMouth,preloadImages} from './cutout-render.js';
+import {wireRender} from './render-ui.js';
 import {createHistory,commit,undo,redo} from './draw-model.js';
 import {putAudio,getAudio,decodeAudio,mono,toDataUrl,fromDataUrl,createPlayer} from './audio-store.js';
 
@@ -239,4 +240,11 @@ addEventListener('keydown',e=>{
 });
 /** Opens the cut-out workspace (the first time: the saved work, or the example puppet on a new sheet). */
 export function openCutout(){if(!cut.doc){const doc=saved();if(doc)load(doc);else{const fresh=createCutout();addSampleSet(fresh);addSamplePuppet(fresh);load(fresh)}}else{fit();refresh()}}
+// ---- Render (WA.07): through the camera, with the sound tracks --------------------------------------------------------
+wireRender('cut',()=>cut.doc&&{name:'pantin',width:cut.doc.width,height:cut.doc.height,fps:cut.doc.fps,count:cut.doc.frames,
+ prepare:()=>{if(cut.playing)$('cutPlay').click();return preloadImages(cut.doc)},
+ draw:(canvas,i,scale)=>renderCutout(canvas,cut.doc,{frame:i,scale,view:true}),
+ audio:async(context,destination,delay)=>{for(const s of cut.doc.sounds){if(s.muted||!s.volume)continue;const saved=await getAudio(s.id).catch(()=>null);if(!saved)continue;
+  const buffer=await decodeAudio(saved.bytes,context).catch(()=>null);if(!buffer)continue;const src=context.createBufferSource(),gain=context.createGain();
+  src.buffer=buffer;gain.gain.value=s.volume;src.connect(gain).connect(destination);src.start(context.currentTime+delay+s.start/cut.doc.fps)}}},status);
 cut.player=player;cut.open=openCutout;cut.go=go;cut.refresh=refresh;cut.select=select;

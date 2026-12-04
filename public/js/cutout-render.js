@@ -8,6 +8,11 @@ export function imageOf(src,onload){
  if(!img){img=new Image();img.onload=()=>onload?.();img.src=src;images.set(src,img)}
  return img.complete&&img.naturalWidth?img:null;
 }
+/** Waits until every image of the animation (parts, mouth shapes) has loaded. */
+export function preloadImages(doc){
+ const sources=doc.parts.flatMap(p=>[p.image,...Object.values(p.images||{})]).filter(Boolean);
+ return Promise.all(sources.map(src=>{imageOf(src);const img=images.get(src);return img.decode?.().catch(()=>{})}));
+}
 function roundRect(g,x,y,w,h,r){r=Math.min(r,w/2,h/2);g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
 /** A mouth shape drawn in a w × h box centred on 0, 0. */
 export function drawMouth(g,shape,w,h,color){

@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.06)
+## Ce que fait la version actuelle (WA.01 – WA.07)
 
 Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et **Pantin 2D**.
 
@@ -56,6 +56,10 @@ Entre deux clés, les rotations sont interpolées (slerp) et les positions de fa
 | Plans | **Nouveau plan ici** : la caméra coupe net, ses clés ne débordent jamais d'un plan à l'autre. Plans nommés et affichés sur la timeline. |
 | Son | **Ajouter un son** (voix, musique, bruitages : tout format lu par le navigateur) : la piste se place à l'image courante, sa **forme d'onde** s'affiche sous la timeline avec des **repères ▼** là où le son attaque (début d'une réplique, temps fort de la musique) pour y caler les clés. Glisser la forme d'onde déplace la piste. Volume, muet, **Lipsync depuis la piste**. « Depuis un son » ajoute la voix en piste et fait parler la bouche. Les sons jouent avec la lecture ; ils restent dans le navigateur et voyagent dans le fichier enregistré. |
 | Garder | Timeline (clés de la pièce, formes de la bouche), lecture, durée et cadence, **Enregistrer** (`.animated-cutout.json`), **Ouvrir**, **PNG** de l'image, annuler / rétablir, enregistrement automatique. |
+
+### Rendu (les trois ateliers)
+
+Panneau **Rendu** : taille 100 %, 50 % ou 25 %, puis **Vidéo WebM** (VP9 ou VP8, avec le son des pistes en Opus pour le Pantin 2D), **GIF** animé en boucle (640 px de large au plus, palette des couleurs les plus utilisées) ou **Images PNG** (une par image de l'animation, dans un zip). Le Pantin 2D est rendu par sa caméra ; le Dessin 2D respecte les expositions (« en deux ») ; la 3D rend le clip en 1280 × 720 par la caméra du film quand « Regarder par la caméra du film » est coché, sans grille, gizmo ni squelette. La vidéo s'enregistre à la cadence de l'animation (une animation de 10 s prend 10 s). Encodeurs GIF et zip écrits ici, sans bibliothèque.
 
 ## Compatibilité WarLike Engine et WarLike Store
 
@@ -104,7 +108,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.04** ✓ | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
 | **WA.05** ✓ | **Scène et caméra** : plans, caméra 2D (pan, zoom, rotation), parallaxe multiplan, décors ; caméra 3D du film (focale, clés, mouvements classiques) | Films |
 | **WA.06** ✓ | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
-| WA.07 | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
+| **WA.07** ✓ | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
 | WA.08 | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
 | WA.09 | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |
 | WA.10 | Animations 2D pour les jeux : feuilles de sprites et clips pour SpriteFrames / Animator 2D de l'Engine | Jeux 2D |

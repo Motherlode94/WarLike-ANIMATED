@@ -49,3 +49,4 @@ label.inline{flex-direction:row;align-items:center;gap:6px;white-space:nowrap}la
 textarea{font:inherit;color:inherit;background:#1b212c;border:1px solid var(--line);border-radius:6px;padding:5px;resize:vertical;width:100%}
 @media(max-width:900px){.cut-layout{grid-template-columns:1fr;grid-template-rows:auto 55vh auto auto;height:auto}.cut-tools,.cut-inspector{grid-row:auto;grid-column:auto}
 .draw-layout{grid-template-columns:1fr;grid-template-rows:auto 55vh auto auto;height:auto}.draw-tools,.draw-layers,.draw-timeline{grid-row:auto;grid-column:auto}}
+progress{width:100%;accent-color:var(--accent)}

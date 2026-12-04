@@ -60,6 +60,10 @@
   <div class="row"><button id="camKey" type="button" title="Garde la vue actuelle comme clé de la caméra">Clé caméra (vue actuelle)</button><button id="camDelete" type="button">Retirer</button></div>
   <div class="row"><select id="camMove" aria-label="Mouvement de caméra"></select><button id="camMoveGo" type="button">Créer le mouvement</button></div>
   <small class="hint">Cadre la vue à la souris, puis « Clé caméra » à chaque instant. La caméra reste dans le projet (film) : le GLB du Store garde les clips du personnage.</small>
+  <h2>Rendu</h2>
+  <label>Taille <select id="animRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
+  <div class="row"><button id="animRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="animRenderGif" type="button">GIF</button><button id="animRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
+  <progress id="animRenderProgress" max="1" value="0" hidden></progress>
   <h2>WarLike Store</h2>
   <label>Nom <input id="storeName" type="text" maxlength="80" placeholder="Nom dans le Store"></label>
   <label>Auteur <input id="storeAuthor" type="text" maxlength="80"></label>
@@ -79,6 +83,10 @@
   <div class="row"><label>Format <select id="drawFormat"><option value="1280x720">HD 1280 × 720</option><option value="1920x1080">Full HD 1920 × 1080</option><option value="1080x1080">Carré 1080</option><option value="1080x1920">Vertical 1080 × 1920</option><option value="640x480">4:3 640 × 480</option></select></label></div>
   <div class="row"><button id="drawNew" type="button">Nouvelle</button><button id="drawSave" type="button">Enregistrer</button><label class="button">Ouvrir<input id="drawOpen" type="file" accept=".json,application/json" hidden></label></div>
   <button id="drawPng" type="button">Image PNG du dessin</button>
+  <h2>Rendu</h2>
+  <label>Taille <select id="drawRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
+  <div class="row"><button id="drawRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="drawRenderGif" type="button">GIF</button><button id="drawRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
+  <progress id="drawRenderProgress" max="1" value="0" hidden></progress>
   <h2>Outil</h2>
   <div class="row"><button type="button" data-draw-tool="brush" aria-pressed="true" title="B">Pinceau</button><button type="button" data-draw-tool="eraser" aria-pressed="false" title="E">Gomme</button></div>
   <label>Couleur <input id="drawColor" type="color" value="#1b1b1f"></label>
@@ -114,6 +122,10 @@
   <div class="row"><label>Format <select id="cutFormat"><option value="1280x720">HD 1280 × 720</option><option value="1920x1080">Full HD 1920 × 1080</option><option value="1080x1080">Carré 1080</option><option value="1080x1920">Vertical 1080 × 1920</option></select></label></div>
   <div class="row"><button id="cutNew" type="button">Nouvelle</button><button id="cutSample" type="button">Pantin exemple</button></div>
   <div class="row"><button id="cutSave" type="button">Enregistrer</button><label class="button">Ouvrir<input id="cutOpen" type="file" accept=".json,application/json" hidden></label><button id="cutPng" type="button">PNG</button></div>
+  <h2>Rendu</h2>
+  <label>Taille <select id="cutRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
+  <div class="row"><button id="cutRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="cutRenderGif" type="button">GIF</button><button id="cutRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
+  <progress id="cutRenderProgress" max="1" value="0" hidden></progress>
   <h2>Pièces</h2>
   <div class="row"><button id="cutAddRect" type="button">Rectangle</button><button id="cutAddEllipse" type="button">Ellipse</button><button id="cutAddMouth" type="button">Bouche</button><label class="button">Image<input id="cutAddImage" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label></div>
   <div class="row"><label class="button">Décor (image)<input id="cutAddDecor" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden></label><button id="cutSampleSet" type="button">Décor exemple</button></div>
