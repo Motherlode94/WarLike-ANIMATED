@@ -8,6 +8,7 @@ import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {createClip,uniqueClipName,setKey,removeKey,keyTimes,moveKeys,setDuration,trackDescriptors,clipFromTracks,projectData,readProject,sample,ease,setInterpolation,interpolationAt} from './clip-model.js';
 import {setCameraKey,removeCameraKey,setCameraInterpolation,sampleCamera,cameraMove,readCamera,fovFromFocal,focalFromFov,MOVES} from './camera-model.js';
 import {wireRender} from './render-ui.js';
+import {mapHumanoid,missingRoles,retargetPose,restWorld,qmul,qinv,qrot} from './retarget-model.js';
 import {storeEntry,storeManifest,normalizedSize,STORE_CATEGORIES} from './store-manifest.js';
 
 const $=id=>document.getElementById(id);
@@ -234,6 +235,50 @@ app.exportGlb=exportGlb;app.exportForStore=exportForStore;
 $('exportGlb').onclick=async()=>{try{const glb=await exportGlb();download(new Blob([glb],{type:'model/gltf-binary'}),fileBase()+'.glb');status('GLB exporté : '+app.clips.length+' clip(s)')}catch(e){status('Export impossible : '+e.message)}};
 $('exportStore').onclick=async()=>{try{const {glb,fileName,entry}=await exportForStore();download(new Blob([glb],{type:'model/gltf-binary'}),fileName);download(new Blob([storeManifest([entry])],{type:'application/json'}),fileName.replace(/\.glb$/,'')+'.store.json');status('Pack Store : '+fileName+' + '+fileName.replace(/\.glb$/,'')+'.store.json')}catch(e){status('Export impossible : '+e.message)}};
 $('storeCategory').replaceChildren(...STORE_CATEGORIES.map(c=>new Option(c,c)));$('storeCategory').value='Characters';
+
+// ---- Retarget (WA.09): clips of another humanoid, moved bone role by bone role onto the open model ------------------
+let source=null;
+function boneList(bones){return bones.map(b=>({name:b.name,parent:bones.indexOf(b.parent),rest:b.quaternion.toArray()}))}
+function legLength(bones,map){const at=slot=>bones.find(b=>b.name===map[slot])?.getWorldPosition(new THREE.Vector3());
+ const one=side=>{const a=at(side+'UpperLeg'),b=at(side+'LowerLeg'),c=at(side+'Foot');return a&&b?a.distanceTo(b)+(c?b.distanceTo(c):0):0};return (one('left')+one('right'))/2||1}
+async function loadSource(bytes,name){
+ const gltf=await new GLTFLoader().parseAsync(bytes,''),root=gltf.scene,bones=[];root.traverse(o=>{if(o.isBone)bones.push(o)});root.updateMatrixWorld(true);
+ const map=mapHumanoid(bones.map(b=>b.name)),rest=boneList(bones),hips=bones.find(b=>b.name===map.hips);
+ source={name,root,bones,map,rest,clips:gltf.animations,restWorld:restWorld({bones:rest,parentWorld:bones[0]?.parent?bones[0].parent.getWorldQuaternion(new THREE.Quaternion()).toArray():[0,0,0,1]}),
+  hipsRest:hips?.getWorldPosition(new THREE.Vector3()),hipsRestWorld:hips?.getWorldQuaternion(new THREE.Quaternion()).toArray(),leg:legLength(bones,map),mixer:new THREE.AnimationMixer(root)};
+ const target=mapHumanoid(app.bones.map(b=>b.name)),shared=Object.keys(source.map).filter(s=>target[s]),missing=[...new Set([...missingRoles(source.map),...missingRoles(target)])];
+ $('retargetClips').replaceChildren(...source.clips.map((c,i)=>{const o=new Option(c.name+' ('+c.duration.toFixed(2)+' s)',String(i));o.selected=i===0;return o}));$('retargetClips').hidden=!source.clips.length;
+ $('retargetGo').disabled=!source.clips.length||!app.model||!shared.includes('hips');
+ $('retargetInfo').textContent='Source : '+name+' · '+source.clips.length+' clip(s) · '+shared.length+' rôle(s) d’os en commun'+(missing.length?' · manquants : '+missing.join(', '):'');
+ status('Source du retarget : '+name);return source;
+}
+/** Bakes a source clip onto the open model, frame by frame, as a new clip. */
+function retargetClip(index,{fps=30,hips=true}={}){
+ if(!source||!app.model)throw Error('Ouvre un modèle et un personnage source.');
+ const clipSrc=source.clips[index],map=mapHumanoid(app.bones.map(b=>b.name)),frames=Math.max(1,Math.round(clipSrc.duration*fps));
+ const time=app.time;mixer.stopAllAction();restPose();app.model.updateMatrixWorld(true);
+ const target={bones:boneList(app.bones),parentWorld:app.bones[0].parent?app.bones[0].parent.getWorldQuaternion(new THREE.Quaternion()).toArray():[0,0,0,1]},tgtRest=restWorld(target);
+ const tHips=app.bones.find(b=>b.name===map.hips),tHipsRest=tHips?.getWorldPosition(new THREE.Vector3()),ratio=legLength(app.bones,map)/source.leg;
+ const align=tHips&&source.hipsRestWorld?qmul(tgtRest[app.bones.indexOf(tHips)],qinv(source.hipsRestWorld)):[0,0,0,1];
+ const clip=createClip(uniqueClipName(app.clips,clipSrc.name+' (retarget)'),{duration:clipSrc.duration,fps});
+ const action=source.mixer.clipAction(clipSrc);source.mixer.stopAllAction();action.play();
+ const slots=Object.entries(source.map),srcIndex=new Map(source.bones.map((b,i)=>[b.name,i]));
+ for(let f=0;f<=frames;f++){
+  const t=Math.min(clipSrc.duration,f/fps);action.time=t;source.mixer.update(0);source.root.updateMatrixWorld(true);
+  const world={},rest={};for(const [slot,name] of slots){const b=source.bones[srcIndex.get(name)];world[slot]=b.getWorldQuaternion(new THREE.Quaternion()).toArray();rest[slot]=source.restWorld[srcIndex.get(name)]}
+  const local=retargetPose(target,map,{world,restWorld:rest},tgtRest);
+  for(const [slot,name] of Object.entries(map))if(source.map[slot]){const i=app.bones.findIndex(b=>b.name===name);setKey(clip,name,'rotation',t,local[i])}
+  if(hips&&tHips&&source.map.hips&&source.hipsRest){
+   const srcHips=source.bones[srcIndex.get(source.map.hips)].getWorldPosition(new THREE.Vector3()),offset=qrot(align,srcHips.sub(source.hipsRest).toArray().map(v=>v*ratio));
+   const goal=tHipsRest.clone().add(new THREE.Vector3(...offset));setKey(clip,tHips.name,'position',t,tHips.parent.worldToLocal(goal).toArray())}
+ }
+ source.mixer.stopAllAction();poseAt(time);return clip;
+}
+$('retargetOpen').onchange=async()=>{const file=$('retargetOpen').files[0];if(!file)return;try{await loadSource(await file.arrayBuffer(),file.name)}catch(e){status('Source illisible : '+e.message)}finally{$('retargetOpen').value=''}};
+$('retargetSample').onclick=async()=>{try{await loadSource(await (await fetch('./samples/alien.glb')).arrayBuffer(),'alien.glb')}catch(e){status('Exemple indisponible : '+e.message)}};
+$('retargetGo').onclick=()=>{const picked=[...$('retargetClips').selectedOptions].map(o=>Number(o.value));if(!picked.length){status('Choisis au moins un clip.');return}
+ try{let last=null;for(const i of picked){last=retargetClip(i,{fps:app.clip?.fps||30,hips:$('retargetHips').checked});app.clips.push(last)}selectClip(last);renderBones();status(picked.length+' clip(s) transféré(s) depuis '+source.name)}catch(e){status('Retarget impossible : '+e.message)}};
+app.retargetClip=retargetClip;
 
 // ---- Opening models -------------------------------------------------------------------------------------------------
 $('modelOpen').onchange=async()=>{const file=$('modelOpen').files[0];if(!file)return;try{await loadModel(await file.arrayBuffer(),file.name)}catch(e){status('Modèle illisible : '+e.message)}finally{$('modelOpen').value=''}};

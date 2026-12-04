@@ -127,6 +127,19 @@ try{
  assert.ok(gif3d.head==='GIF89a'&&gif3d.width===320&&gif3d.count>=10,'3D clip rendered to a GIF: '+JSON.stringify(gif3d));
  report.checks.push(`Rendu 3D: GIF ${gif3d.width} × ${gif3d.height}, ${gif3d.count} images, ${gif3d.bytes} octets`);
  report.checks.push(`Caméra 3D: focal 50 mm, keys from the view at 0 s and after a mouse orbit (moved ${film.moved.toFixed(2)}), view through the camera halfway, « Orbite 90° » = ${orbitKeys} keys, saved with the work`);
+ // 6c. WA.09 — retarget: the example as source onto the open model (same rig): every mapped bone ends up with the
+ // same world rotation as with the original clip (under 1°: baked at 30 images/s, compared between images).
+ await page.click('#retargetSample');await page.waitForFunction(()=>/^Source :/.test(document.getElementById('retargetInfo').textContent));
+ const info=await page.textContent('#retargetInfo');
+ const runIndex=await page.evaluate(()=>[...document.getElementById('retargetClips').options].findIndex(o=>/^Run|Walk|Punch/.test(o.text)));
+ await page.selectOption('#retargetClips',String(Math.max(0,runIndex)));await page.click('#retargetGo');
+ const rt=await page.evaluate(async()=>{const a=globalThis.warlikeAnimated,{mapHumanoid}=await import('./js/retarget-model.js'),map=mapHumanoid(a.bones.map(b=>b.name));
+  const made=a.clip,original=a.clips.find(c=>c.name===made.name.replace(' (retarget)',''));const worst={angle:0};
+  const worldOf=(clip,t)=>{a.selectClip(a.clips.indexOf(clip));a.setTime(t);a.model.updateMatrixWorld(true);return Object.fromEntries(Object.values(map).map(n=>{const q=a.bones.find(b=>b.name===n).getWorldQuaternion(new a.model.quaternion.constructor());return [n,q]}))};
+  for(const t of [.1,.35,.6]){const x=worldOf(made,t),y=worldOf(original,t);for(const n of Object.keys(x)){const angle=x[n].angleTo(y[n])*180/Math.PI;if(angle>worst.angle){worst.angle=angle;worst.bone=n;worst.t=t}}}
+  a.selectClip(a.clips.indexOf(made));return {name:made.name,keys:Object.keys(made.tracks).length,roles:Object.keys(map).length,worst}});
+ assert.ok(/\(retarget\)$/.test(rt.name)&&rt.keys>=15&&rt.worst.angle<1,'the retargeted clip moves every mapped bone like the original: '+JSON.stringify(rt)+' '+info);
+ report.checks.push(`Retarget: « ${rt.name} » from the example, ${rt.roles} bone roles, ${rt.keys} bones keyed, largest world-rotation gap ${rt.worst.angle.toFixed(3)}° (${info})`);
  // 7. WA.03 — 2D frame by frame: draw with the mouse, a new drawing with onion skin, exposure, playback, undo,
  // the work back after a reload.
  await page.click('#mode2d');await page.waitForFunction(()=>globalThis.warlikeDraw?.doc);

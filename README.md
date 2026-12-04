@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.08)
+## Ce que fait la version actuelle (WA.01 – WA.09)
 
 Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et **Pantin 2D**.
 
@@ -27,6 +27,8 @@ Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et 
 | Exporter | **Exporter le GLB** (le modèle au repos et tous ses clips), ou **Pack WarLike Store** : le GLB et `nom.store.json` |
 
 Entre deux clés, les rotations sont interpolées (slerp) et les positions de façon linéaire.
+
+**Retarget (autre humanoïde)** : charger un personnage source (GLB avec animations, ou l'exemple Alien), choisir ses clips, **Transférer** : chaque os prend le même mouvement dans l'espace que l'os de même rôle de la source (bassin, colonne, tête, bras, jambes, doigts…), quelle que soit l'orientation de repos des os ; le déplacement du bassin est mis à l'échelle des jambes. Rôles et noms reconnus : ceux de WarLike Engine (avatar `warlike.avatar.v1`), plus les noms Quaternius ; noms Mixamo compris. Le clip transféré est un clip normal (clés à chaque image), modifiable et exportable.
 
 **Caméra du film (3D)** : focale en mm (24 grand angle, 50 normal, 85 et plus téléobjectif), **Clé caméra** depuis la vue cadrée à la souris, **Regarder par la caméra du film** pendant la lecture, et mouvements tout faits sur la durée du clip : travelling avant, travelling latéral, orbite 90°, grue (plongée), zoom avant. Les clés caméra suivent les mêmes courbes que les os et apparaissent en bleu sur la timeline. La caméra est gardée dans le projet ; le GLB et le pack Store ne gardent que les clips du personnage.
 
@@ -112,7 +114,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.06** ✓ | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
 | **WA.07** ✓ | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
 | **WA.08** ✓ | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
-| WA.09 | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |
+| **WA.09** ✓ | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |
 | WA.10 | Animations 2D pour les jeux : feuilles de sprites et clips pour SpriteFrames / Animator 2D de l'Engine | Jeux 2D |
 | WA.11 | Bibliothèque de projets, modèles de plans, styles (anime, cartoon) comme simples préréglages | Tous |
 | WA.12 | Publication directe dans le WarLike Store et WarLike Gaming | Diffusion |

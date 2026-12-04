@@ -60,6 +60,12 @@
   <div class="row"><button id="camKey" type="button" title="Garde la vue actuelle comme clé de la caméra">Clé caméra (vue actuelle)</button><button id="camDelete" type="button">Retirer</button></div>
   <div class="row"><select id="camMove" aria-label="Mouvement de caméra"></select><button id="camMoveGo" type="button">Créer le mouvement</button></div>
   <small class="hint">Cadre la vue à la souris, puis « Clé caméra » à chaque instant. La caméra reste dans le projet (film) : le GLB du Store garde les clips du personnage.</small>
+  <h2>Retarget (autre humanoïde)</h2>
+  <div class="row"><label class="button">Personnage source (GLB)<input id="retargetOpen" type="file" accept=".glb,model/gltf-binary" hidden></label><button id="retargetSample" type="button">Source : l'exemple Alien</button></div>
+  <p id="retargetInfo" class="hint">Charge un personnage qui a déjà des animations : ses clips passent sur le modèle ouvert, os par os (mêmes rôles que WarLike Engine).</p>
+  <select id="retargetClips" multiple size="5" aria-label="Clips à transférer" hidden></select>
+  <label class="check"><input id="retargetHips" type="checkbox" checked> Transférer le déplacement du bassin (à l'échelle des jambes)</label>
+  <button id="retargetGo" type="button" disabled>Transférer les clips choisis</button>
   <h2>Rendu</h2>
   <label>Taille <select id="animRenderScale"><option value="1">100 %</option><option value="0.5">50 %</option><option value="0.25">25 %</option></select></label>
   <div class="row"><button id="animRenderWebm" type="button" title="Vidéo avec le son">Vidéo WebM</button><button id="animRenderGif" type="button">GIF</button><button id="animRenderPng" type="button" title="Une image PNG par image de l'animation">Images PNG</button></div>
