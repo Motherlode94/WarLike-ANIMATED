@@ -267,4 +267,6 @@ wireRender('cut',()=>cut.doc&&{name:'pantin',width:cut.doc.width,height:cut.doc.
 wireSprites('cut',()=>cut.doc&&{name:'pantin',width:cut.doc.width,height:cut.doc.height,prepare:()=>preloadImages(cut.doc),
  clips:cut.doc.shots.map((s,i)=>{const end=(cut.doc.shots[i+1]?.f??cut.doc.frames)-1;return {name:s.name,fps:cut.doc.fps,loop:true,count:end-s.f+1,
   draw:(canvas,k,scale,{transparent})=>renderCutout(canvas,cut.doc,{frame:s.f+k,scale,view:true,background:!transparent})}})},status);
+// Library (WA.11).
+cut.load=doc=>{load(readCutout(doc));change()};cut.change=change;cut.thumb=()=>{const c=document.createElement('canvas');renderCutout(c,cut.doc,{frame:cut.frame,scale:320/cut.doc.width,view:true});return c.toDataURL('image/jpeg',.75)};
 cut.player=player;cut.open=openCutout;cut.go=go;cut.refresh=refresh;cut.select=select;

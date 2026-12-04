@@ -72,7 +72,7 @@ async function loadModel(source,name){
  if(app.model)pending=projectData({model:app.modelName,clips:app.clips});
  const gltf=await new GLTFLoader().parseAsync(source,'');
  if(app.model){scene.remove(app.model);gizmo.detach();if(skeletonHelper)scene.remove(skeletonHelper)}
- const root=gltf.scene;app.model=root;app.modelName=name;scene.add(root);
+ const root=gltf.scene;app.model=root;app.modelName=name;app.modelBytes=source;scene.add(root);
  const bones=[];root.traverse(o=>{if(o.isBone)bones.push(o)});
  if(!bones.length){status(name+' n’a pas de squelette : choisis un modèle riggé.');}
  app.bones=bones;app.rest=new Map(bones.map(b=>[b.name,{q:b.quaternion.clone(),p:b.position.clone(),s:b.scale.clone()}]));
@@ -290,6 +290,11 @@ $('retargetSample').onclick=async()=>{try{await loadSource(await (await fetch('.
 $('retargetGo').onclick=()=>{const picked=[...$('retargetClips').selectedOptions].map(o=>Number(o.value));if(!picked.length){status('Choisis au moins un clip.');return}
  try{let last=null;for(const i of picked){last=retargetClip(i,{fps:app.clip?.fps||30,hips:$('retargetHips').checked});app.clips.push(last)}selectClip(last);renderBones();status(picked.length+' clip(s) transféré(s) depuis '+source.name)}catch(e){status('Retarget impossible : '+e.message)}};
 app.retargetClip=retargetClip;
+// Library (WA.11): the open project as data, and back.
+app.useClips=clips=>{app.clips=clips.length?clips:[createClip('Nouvelle animation')];selectClip(app.clips[0]);renderBones()};
+app.projectData=()=>projectData({model:app.modelName,clips:app.clips});app.readProject=value=>readProject(value,{camera:readCamera});
+app.thumb=()=>{const c=document.createElement('canvas'),src=renderer.domElement;c.width=320;c.height=Math.round(320*src.height/Math.max(1,src.width));c.getContext('2d').drawImage(src,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.75)};
+import('./library-ui.js').then(m=>m.wireLibrary(app)).catch(e=>console.error(e));
 
 // ---- Opening models -------------------------------------------------------------------------------------------------
 $('modelOpen').onchange=async()=>{const file=$('modelOpen').files[0];if(!file)return;try{await loadModel(await file.arrayBuffer(),file.name)}catch(e){status('Modèle illisible : '+e.message)}finally{$('modelOpen').value=''}};

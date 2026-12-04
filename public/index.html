@@ -15,6 +15,7 @@
 <header class="bar">
  <strong class="brand"><span class="mark" aria-hidden="true">A</span>WARLIKE <span class="accent">ANIMATED</span></strong>
  <nav class="modes" aria-label="Atelier"><button id="mode3d" type="button" aria-pressed="true">Animation 3D</button><button id="mode2d" type="button" aria-pressed="false">Dessin 2D</button><button id="modeCut" type="button" aria-pressed="false">Pantin 2D</button></nav>
+ <button id="libraryOpen" type="button" class="primary">Bibliothèque</button>
  <div class="actions only-3d" role="toolbar" aria-label="Fichier">
   <label class="button">Ouvrir un GLB<input id="modelOpen" type="file" accept=".glb,model/gltf-binary" hidden></label>
   <button id="sample" type="button">Exemple (Alien, Quaternius CC0)</button>
@@ -200,5 +201,15 @@
   <canvas id="cutTimeline" class="timeline" aria-label="Timeline : clés de la pièce choisie et formes de la bouche"></canvas>
  </section>
 </main>
+<dialog id="library" aria-labelledby="libraryTitle">
+ <div class="lib-head"><h2 id="libraryTitle">Bibliothèque</h2><button id="libClose" type="button" aria-label="Fermer">✕</button></div>
+ <div class="lib-tools">
+  <section><h3>Garder le travail en cours</h3><div class="row"><input id="libName" type="text" maxlength="80" placeholder="Nom du projet" aria-label="Nom du projet"><button id="libSave" type="button" class="primary">Enregistrer dans la bibliothèque</button></div><p id="libCurrent" class="hint"></p></section>
+  <section><h3>Nouveau dans un style</h3><div class="row"><select id="libStyle" aria-label="Style"></select><select id="libKind" aria-label="Atelier"><option value="cut">Pantin 2D</option><option value="draw">Dessin 2D</option></select><button id="libNew" type="button">Créer</button></div><p id="libStyleHint" class="hint"></p></section>
+  <section><h3>Modèle de plans (Pantin 2D)</h3><div class="row"><select id="libShots" aria-label="Modèle de plans"></select><button id="libShotsGo" type="button">Appliquer</button></div><p id="libShotsHint" class="hint"></p></section>
+ </div>
+ <p id="libStatus" class="status" role="status"></p>
+ <div id="libList" class="lib-list" aria-label="Projets enregistrés"></div>
+</dialog>
 </body>
 </html>

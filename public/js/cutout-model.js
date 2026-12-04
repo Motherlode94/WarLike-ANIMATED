@@ -343,6 +343,7 @@ export function readCutout(value){
    if(INTERPOLATIONS.includes(k.i)&&k.i!=='linear')key.i=k.i;if(k.i==='bezier'&&Array.isArray(k.b)&&k.b.length===4&&k.b.every(Number.isFinite))key.b=k.b.slice()}
  if(Array.isArray(value.shots)){doc.shots=[];for(const s of value.shots.slice(0,1000))if(Number.isFinite(Number(s?.f)))doc.shots.push({f:clamp(Math.round(Number(s.f)),0,doc.frames-1),name:String(s.name||'Plan').slice(0,48)});cleanShots(doc)}
  for(const s of Array.isArray(value.sounds)?value.sounds.slice(0,32):[])if(s&&typeof s.id==='string'&&!soundById(doc,s.id.slice(0,64))&&Array.isArray(s.levels))addSound(doc,s);
+ if(typeof value.style==='string'&&/^[a-z]{1,24}$/.test(value.style))doc.style=value.style;
  doc.mouth.part=ids.has(value.mouth?.part)&&partById(doc,value.mouth.part).kind==='mouth'?value.mouth.part:doc.parts.find(p=>p.kind==='mouth')?.id||null;
  for(const k of Array.isArray(value.mouth?.keys)?value.mouth.keys:[])if(MOUTHS.includes(k?.shape)&&Number.isFinite(Number(k.f)))setMouth(doc,k.f,k.shape);
  return doc;

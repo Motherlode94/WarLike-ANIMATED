@@ -124,4 +124,6 @@ wireRender('draw',()=>d2.doc&&{name:'dessin-anime',width:d2.doc.width,height:d2.
 // Sprites (WA.10): one cell per drawing, held for its exposure.
 wireSprites('draw',()=>d2.doc&&{name:'dessin-anime',width:d2.doc.width,height:d2.doc.height,clips:[{name:'animation',fps:d2.doc.fps,loop:true,count:d2.doc.frames.length,holds:d2.doc.frames.map(f=>f.hold),
  draw:(canvas,i,scale,{transparent})=>renderFrame(canvas,d2.doc,{index:i,scale,background:!transparent})}]},status);
+// Library (WA.11).
+d2.load=doc=>{load(readDrawing(doc));change()};d2.thumb=()=>{const c=document.createElement('canvas');renderFrame(c,d2.doc,{index:d2.index,scale:320/d2.doc.width});return c.toDataURL('image/jpeg',.75)};
 d2.open=openDraw2d;d2.go=go;d2.refresh=refresh;

@@ -304,6 +304,28 @@ try{
  assert.ok(gifCut.head==='GIF89a'&&gifCut.width===640,'GIF capped at 640 px wide: '+JSON.stringify(gifCut));
  report.checks.push(`Rendu Pantin: WebM ${video.width} × ${video.height}, ${video.count} images with the sound (Opus), ${video.bytes} octets; GIF ${gifCut.width} × ${gifCut.height}`);
  report.checks.push(`Caméra 2D: zoom 2 from the Inspector, pan by dragging (sky ${pan.sky} px, hills ${pan.hills} px, puppet ${pan.torso} px: parallax), keys ${camKeys}, shots « ${shots} », frame shown on the sheet`);
+ // 11. WA.11 — library: keep the puppet, start an anime-style puppet, lay out « dialogue » shots, open the kept one;
+ // keep the 3D work and open it again after a reload (model and clips back).
+ const savedParts=await page.evaluate(()=>globalThis.warlikeCutout.doc.parts.length);
+ const lib=async()=>{await page.click('#libraryOpen');await page.waitForSelector('#library[open]')};
+ const libSay=async re=>{await page.waitForFunction(()=>/Enregistr|impossible|Ouvert|introuvable|Ouvre d/.test(document.getElementById('libStatus').textContent));const text=await page.textContent('#libStatus');assert.match(text,new RegExp(re));await page.evaluate(()=>{document.getElementById('libStatus').textContent=''})};
+ await lib();await page.fill('#libName','Mon pantin');await page.click('#libSave');await libSay('Enregistré');
+ await page.waitForSelector('.lib-card');await page.screenshot({path:path.join(out,'library.png')});
+ await page.selectOption('#libStyle','anime');await page.selectOption('#libKind','cut');await page.click('#libNew');await page.waitForSelector('#library:not([open])',{state:'attached'});
+ const anime=await page.evaluate(()=>{const d=globalThis.warlikeCutout.doc;return [d.width,d.height,d.fps,d.style,d.parts.length]});
+ assert.deepEqual(anime,[1920,1080,24,'anime',18],'a new anime-style puppet');
+ await lib();await page.selectOption('#libShots','dialogue');await page.click('#libShotsGo');await page.waitForSelector('#library:not([open])',{state:'attached'});
+ const dialog=await page.evaluate(()=>globalThis.warlikeCutout.doc.shots.map(s=>s.name).join(' | '));assert.equal(dialog,'Champ | Contrechamp | Plan large');
+ await lib();await page.click('.lib-card:has-text("Mon pantin") >> text=Ouvrir');await page.waitForSelector('#library:not([open])',{state:'attached'});
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.parts.length),savedParts,'the kept puppet is back');
+ await page.click('#mode3d');await page.click('#sample');await page.waitForFunction(()=>globalThis.warlikeAnimated.bones.length);
+ await page.evaluate(()=>globalThis.warlikeAnimated.selectClip(0));await page.click('#clipDuplicate');const clips3d=await page.evaluate(()=>globalThis.warlikeAnimated.clips.length);
+ await lib();await page.fill('#libName','Alien animé');await page.click('#libSave');await libSay('Enregistré');await page.click('#libClose');
+ await page.reload();await page.waitForSelector('body[data-ready="true"]');
+ await lib();await page.click('.lib-card:has-text("Alien animé") >> text=Ouvrir');await page.waitForFunction(()=>globalThis.warlikeAnimated.model);
+ const back3d=await page.evaluate(()=>({model:globalThis.warlikeAnimated.modelName,clips:globalThis.warlikeAnimated.clips.length,bones:globalThis.warlikeAnimated.bones.length}));
+ assert.deepEqual(back3d,{model:'alien.glb',clips:clips3d,bones:43},'the 3D work comes back from the library after a reload');
+ report.checks.push(`Bibliothèque: puppet kept and reopened (${savedParts} parts), new « Anime » puppet ${anime.slice(0,3).join(' × ')}, shots « ${dialog} », 3D work reopened after reload (${back3d.clips} clips, ${back3d.bones} bones)`);
  await page.click('#mode3d');
  // 6. Phone layout.
  const phone=await browser.newPage({viewport:{width:390,height:844}});await phone.goto(url);await phone.waitForSelector('body[data-ready="true"]');

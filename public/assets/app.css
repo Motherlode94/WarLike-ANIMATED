@@ -51,3 +51,9 @@ textarea{font:inherit;color:inherit;background:#1b212c;border:1px solid var(--li
 .draw-layout{grid-template-columns:1fr;grid-template-rows:auto 55vh auto auto;height:auto}.draw-tools,.draw-layers,.draw-timeline{grid-row:auto;grid-column:auto}}
 progress{width:100%;accent-color:var(--accent)}
 .cut-tools>*,.cut-inspector>*{flex-shrink:0}
+dialog#library{width:min(980px,94vw);max-height:90vh;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px}
+dialog#library::backdrop{background:#0009}.lib-head{display:flex;justify-content:space-between;align-items:center}.lib-head h2{margin:0}
+.lib-tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.lib-tools section{border:1px solid var(--line);border-radius:8px;padding:8px}.lib-tools h3{margin:0 0 6px;font-size:13px}
+.lib-tools input[type=text]{flex:1;min-width:120px}.lib-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:10px}
+.lib-card{border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px}.lib-card img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#0b0d12;border-radius:4px}
+.lib-card strong{font-size:13px}.lib-card small{color:var(--muted)}.lib-card .row button{padding:3px 7px}
