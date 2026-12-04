@@ -98,3 +98,15 @@ test('cut-out file (WA.05): camera, shots and parallax round trip; WA.04 files s
  const twice=JSON.parse(JSON.stringify(d));twice.parts.push({...twice.parts.find(p=>p.kind==='camera'),id:'cam2'});twice.parts.find(p=>p.name==='Torse').parent=cam.id;
  const t=readCutout(twice);assert.equal(t.parts.filter(p=>p.kind==='camera').length,1,'one camera only');assert.equal(t.parts.find(p=>p.name==='Torse').parent,null);
 });
+
+test('sound tracks (WA.06): place, move, lipsync from the track, attack marks, file', async () => {
+ const {addSound,moveSound,removeSound,soundEnd,lipsyncSound,soundMarks}=await import('../public/js/cutout-model.js');
+ const d=createCutout({fps:24,frames:60});addSamplePuppet(d);
+ const levels=[0,0,0,0,1,.9,.8,.1,0,0,0,0,.6,.5,0,0];
+ const s=addSound(d,{name:'voix.wav',levels,start:10,volume:3});assert.equal(s.volume,2,'volume up to 200 %');assert.equal(soundEnd(d),26);
+ assert.deepEqual(soundMarks(levels),[4,12]);
+ lipsyncSound(d,s.id);assert.equal(mouthAt(d,9),'rest');assert.equal(mouthAt(d,14),'A');assert.equal(mouthAt(d,22),'O');
+ moveSound(d,s.id,-5);assert.equal(s.start,0);moveSound(d,s.id,999);assert.equal(s.start,59);
+ const back=readCutout(JSON.parse(JSON.stringify({...d,sounds:[...d.sounds,{id:'x',name:'pas de niveaux'}]})));assert.deepEqual(back.sounds,d.sounds);
+ assert.equal(removeSound(d,s.id),true);assert.equal(soundEnd(d),0);
+});

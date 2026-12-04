@@ -17,7 +17,7 @@ let serial=0;const newId=p=>p+'-'+Date.now().toString(36)+'-'+(serial++).toStrin
 export function createCutout({width=1280,height=720,fps=24,frames=48,background='#ffffff'}={}){
  return {schema:CUTOUT_SCHEMA,width:clamp(Math.round(num(width,1280)),16,4096),height:clamp(Math.round(num(height,720)),16,4096),
   fps:clamp(Math.round(num(fps,24)),1,60),frames:clamp(Math.round(num(frames,48)),1,20000),background:/^#[0-9a-f]{6}$/i.test(background)?background:'#ffffff',
-  parts:[],tracks:{},mouth:{part:null,keys:[]},shots:[{f:0,name:'Plan 1'}]};
+  parts:[],tracks:{},mouth:{part:null,keys:[]},shots:[{f:0,name:'Plan 1'}],sounds:[]};
 }
 
 // ---- Parts --------------------------------------------------------------------------------------------------------
@@ -208,6 +208,29 @@ export function lipsyncLevels(doc,levels,{start=0}={}){
  return doc.mouth.keys.length;
 }
 
+// ---- Sound tracks (WA.06) -----------------------------------------------------------------------------------------------
+// A sound is placed on the timeline from frame `start`; `levels` is its loudness per animation frame (waveform,
+// lipsync). The audio bytes themselves stay outside the document (the browser's storage, or the saved file).
+/** Adds a sound track. `levels` = loudness per frame at the animation's fps. */
+export function addSound(doc,{id=newId('sound'),name='Son',levels=[],start=0,volume=1,muted=false}={}){
+ const sound={id:String(id).slice(0,64),name:String(name).slice(0,80),start:Math.max(0,Math.round(num(start,0))),volume:clamp(num(volume,1),0,2),muted:muted===true,
+  levels:Array.from(levels.slice?levels.slice(0,72000):[],v=>Math.round(clamp(num(v,0),0,1)*1000)/1000)};
+ doc.sounds.push(sound);return sound;
+}
+export const soundById=(doc,id)=>doc.sounds.find(s=>s.id===id)||null;
+export function removeSound(doc,id){const n=doc.sounds.length;doc.sounds=doc.sounds.filter(s=>s.id!==id);return doc.sounds.length<n}
+export function moveSound(doc,id,start){const s=soundById(doc,id);if(s)s.start=clamp(Math.round(num(start,s.start)),0,doc.frames-1);return s}
+/** Frames needed to hear every sound to its end. */
+export const soundEnd=doc=>Math.max(0,...doc.sounds.map(s=>s.start+s.levels.length));
+/** Lipsync from a placed sound track. */
+export function lipsyncSound(doc,id){const s=soundById(doc,id);if(!s)throw Error('Piste introuvable.');return lipsyncLevels(doc,s.levels,{start:s.start})}
+/** Frames where a sound gets suddenly louder (dialogue starts, beats): handy marks to put keys on. */
+export function soundMarks(levels,{threshold=.25,gap=4}={}){
+ const peak=Math.max(...levels,1e-9),out=[];let last=-gap;
+ for(let i=1;i<levels.length;i++){const a=levels[i-1]/peak,b=levels[i]/peak;if(b-a>threshold&&i-last>=gap){out.push(i);last=i}}
+ return out;
+}
+
 // ---- Example puppet ------------------------------------------------------------------------------------------------
 /** A simple character to start from: torso, head with eyes and a mouth, arms and legs in two pieces. */
 export function addSamplePuppet(doc){
@@ -254,6 +277,7 @@ export function readCutout(value){
   if(Number.isFinite(Number(k?.f))&&Number.isFinite(Number(k?.v))){setKey(doc,id,p,k.f,k.v);const key=doc.tracks[id][p].find(x=>x.f===Math.round(k.f));
    if(INTERPOLATIONS.includes(k.i)&&k.i!=='linear')key.i=k.i;if(k.i==='bezier'&&Array.isArray(k.b)&&k.b.length===4&&k.b.every(Number.isFinite))key.b=k.b.slice()}
  if(Array.isArray(value.shots)){doc.shots=[];for(const s of value.shots.slice(0,1000))if(Number.isFinite(Number(s?.f)))doc.shots.push({f:clamp(Math.round(Number(s.f)),0,doc.frames-1),name:String(s.name||'Plan').slice(0,48)});cleanShots(doc)}
+ for(const s of Array.isArray(value.sounds)?value.sounds.slice(0,32):[])if(s&&typeof s.id==='string'&&!soundById(doc,s.id.slice(0,64))&&Array.isArray(s.levels))addSound(doc,s);
  doc.mouth.part=ids.has(value.mouth?.part)&&partById(doc,value.mouth.part).kind==='mouth'?value.mouth.part:doc.parts.find(p=>p.kind==='mouth')?.id||null;
  for(const k of Array.isArray(value.mouth?.keys)?value.mouth.keys:[])if(MOUTHS.includes(k?.shape)&&Number.isFinite(Number(k.f)))setMouth(doc,k.f,k.shape);
  return doc;

@@ -3,13 +3,14 @@
 // WA.05: a camera (pan, zoom, roll) seen through or outlined on the sheet, multiplane parallax, shots (cuts).
 import {createCutout,addPart,partById,removePart,setParent,isDescendant,editProp,keyPart,removeKeys,keyFrames,setInterpolation,interpolationAt,setFrames,movePivot,
  poseOf,worldMatrices,invert,apply,hitTest,mouthAt,setMouth,lipsyncText,audioLevels,lipsyncLevels,addSamplePuppet,addSampleSet,readCutout,MOUTHS,
- ensureCamera,cameraOf,shotAt,addShot,removeShot,viewMatrix} from './cutout-model.js';
+ ensureCamera,cameraOf,shotAt,addShot,removeShot,viewMatrix,addSound,soundById,removeSound,moveSound,soundEnd,lipsyncSound,soundMarks} from './cutout-model.js';
 import {renderCutout,drawMouth} from './cutout-render.js';
 import {createHistory,commit,undo,redo} from './draw-model.js';
+import {putAudio,getAudio,decodeAudio,mono,toDataUrl,fromDataUrl,createPlayer} from './audio-store.js';
 
 const $=id=>document.getElementById(id);
 const KEY='warlike.animated.cutout.autosave.v1';
-const cut=globalThis.warlikeCutout={doc:null,frame:0,selected:null,tool:'rotate',autoKey:true,playing:false,view:true,zoom:1,history:null};
+const cut=globalThis.warlikeCutout={doc:null,frame:0,selected:null,tool:'rotate',autoKey:true,playing:false,view:true,sound:null,zoom:1,history:null};
 const stage=$('cutStage'),canvas=$('cutCanvas');
 const status=text=>{$('cutStatus').textContent=text};
 const active=()=>document.body.classList.contains('mode-cut');
@@ -22,7 +23,7 @@ function change(label){if(commit(cut.history,cut.doc)){try{localStorage.setItem(
 function fit(){const r=stage.getBoundingClientRect();cut.zoom=Math.max(.05,Math.min(4,Math.min((r.width-24)/cut.doc.width,(r.height-24)/cut.doc.height)||1));
  canvas.style.width=cut.doc.width*cut.zoom+'px';canvas.style.height=cut.doc.height*cut.zoom+'px'}
 function draw(){renderCutout(canvas,cut.doc,{frame:cut.frame,scale:Math.min(2,cut.zoom*devicePixelRatio),selected:cut.playing?null:cut.selected,onload:draw,view:cut.view,outline:!cut.playing})}
-function refresh(){draw();renderParts();renderInspector();renderMouths();drawTimeline();
+function refresh(){draw();renderParts();renderInspector();renderMouths();renderSounds();drawTimeline();
  $('cutFrameLabel').textContent='Image '+(cut.frame+1)+' / '+cut.doc.frames+' · '+(cut.frame/cut.doc.fps).toFixed(2)+' s';
  $('cutFps').value=String(cut.doc.fps);if(document.activeElement!==$('shotName'))$('shotName').value=shotAt(cut.doc,cut.frame).name;$('shotDelete').disabled=shotAt(cut.doc,cut.frame).f===0;$('cutFrames').value=String(cut.doc.frames);$('cutUndo').disabled=!cut.history.past.length;$('cutRedo').disabled=!cut.history.future.length}
 new ResizeObserver(()=>{if(cut.doc&&active()){fit();draw();drawTimeline()}}).observe(stage);
@@ -134,27 +135,53 @@ function renderMouths(){const now=mouthAt(cut.doc,cut.frame);for(const b of $('c
 $('lipTextGo').onclick=()=>{const text=$('lipText').value.trim();if(!text){status('Écris le texte que dit le personnage.');return}
  if(!cut.doc.mouth.part)status('Ajoute d’abord une bouche au personnage (ou le pantin exemple).');
  const end=lipsyncText(cut.doc,text,{start:cut.frame,rate:Number($('lipRate').value)||12});change('Lipsync du texte : images '+(cut.frame+1)+' à '+(end+1)+(end>=cut.doc.frames-1?' (allonge la durée pour tout dire)':''))};
+// A voice file becomes a sound track placed at the current frame, and the mouth follows it.
 $('lipAudio').onchange=async()=>{const file=$('lipAudio').files[0];if(!file)return;
- try{const data=await file.arrayBuffer(),ctx=new OfflineAudioContext(1,1,44100),buffer=await ctx.decodeAudioData(data);
-  const mono=new Float32Array(buffer.length);for(let c=0;c<buffer.numberOfChannels;c++){const ch=buffer.getChannelData(c);for(let i=0;i<ch.length;i++)mono[i]+=ch[i]/buffer.numberOfChannels}
-  const levels=audioLevels(mono,buffer.sampleRate,cut.doc.fps);if(cut.frame+levels.length>cut.doc.frames)setFrames(cut.doc,cut.frame+levels.length+1);
-  lipsyncLevels(cut.doc,levels,{start:cut.frame});change('Lipsync du son « '+file.name+' » : '+buffer.duration.toFixed(2)+' s')}
+ try{const sound=await importSound(file);lipsyncSound(cut.doc,sound.id);change('Lipsync du son « '+file.name+' » : '+(sound.levels.length/cut.doc.fps).toFixed(2)+' s, en piste son')}
  catch(e){status('Son illisible : '+(e?.message||e))}finally{$('lipAudio').value=''}};
 $('lipClear').onclick=()=>{cut.doc.mouth.keys=[];change('Bouche effacée')};
 $('mouthImage').onchange=async()=>{const file=$('mouthImage').files[0],p=partById(cut.doc,cut.doc.mouth.part);if(!file)return;
  try{if(!p)throw Error('Ajoute d’abord une bouche.');const {src}=await readImage(file),m=mouthAt(cut.doc,cut.frame);p.images[m]=src;change('Image de la bouche « '+MOUTH_NAMES[m]+' »')}catch(e){status(e.message)}finally{$('mouthImage').value=''}};
 
+// ---- Sound tracks (WA.06) -----------------------------------------------------------------------------------------------
+const player=createPlayer();
+/** Reads an audio file, keeps its bytes in this browser and places it on the timeline at the current frame. */
+async function importSound(file){
+ if(file.size>40e6)throw Error('Son trop lourd (40 Mo au plus).');
+ const bytes=await file.arrayBuffer(),buffer=await decodeAudio(bytes),levels=audioLevels(mono(buffer),buffer.sampleRate,cut.doc.fps),peak=Math.max(...levels,1e-9);
+ const sound=addSound(cut.doc,{name:file.name,levels:levels.map(v=>v/peak),start:cut.frame});await putAudio(sound.id,bytes,file.type||'audio/wav');player.forget(sound.id);
+ if(soundEnd(cut.doc)>cut.doc.frames)setFrames(cut.doc,soundEnd(cut.doc));cut.sound=sound.id;return sound;
+}
+$('soundAdd').onchange=async()=>{const file=$('soundAdd').files[0];if(!file)return;
+ try{const s=await importSound(file);change('Piste son « '+s.name+' » : '+(s.levels.length/cut.doc.fps).toFixed(2)+' s à partir de l’image '+(s.start+1))}
+ catch(e){status('Son illisible : '+(e?.message||e))}finally{$('soundAdd').value=''}};
+function renderSounds(){
+ const sel=$('soundSelect');if(!soundById(cut.doc,cut.sound))cut.sound=cut.doc.sounds[0]?.id||null;
+ sel.replaceChildren(...(cut.doc.sounds.length?cut.doc.sounds.map(s=>new Option('🔊 '+s.name,s.id)):[new Option('(aucune piste son)','')]));sel.value=cut.sound||'';
+ const s=soundById(cut.doc,cut.sound);for(const id of ['soundVolume','soundMute','soundLipsync','soundDelete'])$(id).disabled=!s;
+ if(s){$('soundVolume').value=String(s.volume);$('soundMute').checked=s.muted}
+}
+$('soundSelect').onchange=()=>{cut.sound=$('soundSelect').value||null;refresh()};
+$('soundVolume').onchange=()=>{const s=soundById(cut.doc,cut.sound);if(s){s.volume=Number($('soundVolume').value);change('Volume : '+Math.round(s.volume*100)+' %')}};
+$('soundMute').onchange=()=>{const s=soundById(cut.doc,cut.sound);if(s){s.muted=$('soundMute').checked;change(s.muted?'Piste muette':'Piste audible')}};
+$('soundLipsync').onclick=()=>{const s=soundById(cut.doc,cut.sound);if(!s)return;if(!cut.doc.mouth.part)status('Ajoute d’abord une bouche au personnage.');lipsyncSound(cut.doc,s.id);change('Lipsync depuis « '+s.name+' »')};
+$('soundDelete').onclick=()=>{const s=soundById(cut.doc,cut.sound);if(s&&removeSound(cut.doc,s.id)){cut.sound=null;change('Piste retirée : '+s.name)}};
+
 // ---- Timeline -------------------------------------------------------------------------------------------------------
 const tl=$('cutTimeline');
 function drawTimeline(){
  const r=tl.getBoundingClientRect();if(!r.width)return;const w=Math.round(r.width*devicePixelRatio),h=Math.round(r.height*devicePixelRatio);if(tl.width!==w)tl.width=w;if(tl.height!==h)tl.height=h;
- const g=tl.getContext('2d'),n=cut.doc.frames,x=f=>8*devicePixelRatio+(w-16*devicePixelRatio)*(n>1?f/(n-1):0),row=h/3;
+ const g=tl.getContext('2d'),n=cut.doc.frames,x=f=>8*devicePixelRatio+(w-16*devicePixelRatio)*(n>1?f/(n-1):0),row=h/4;
  g.clearRect(0,0,w,h);g.fillStyle='#10141b';g.fillRect(0,0,w,h);g.fillStyle='#9aa6b8';g.font=(10*devicePixelRatio)+'px system-ui';
  const every=Math.max(1,Math.ceil(n/(w/(40*devicePixelRatio))));for(let f=0;f<n;f+=every){g.fillRect(x(f),0,1,row*.4);g.fillText(String(f+1),x(f)+2,row*.8)}
  cut.doc.shots.forEach((s,i)=>{const end=(cut.doc.shots[i+1]?.f??n)-1,a=x(s.f)-4*devicePixelRatio,b=x(end)+4*devicePixelRatio;
   g.fillStyle=i%2?'#1d2a3d':'#2a2238';g.fillRect(a,row*.85,b-a,row*.35);g.fillStyle='#d9e2f0';g.fillText('🎥 '+s.name,a+4,row*1.12)});
  g.fillStyle='#bbf45b';for(const f of cut.selected?keyFrames(cut.doc,cut.selected):[]){const cx=x(f),cy=row*1.5,s=5*devicePixelRatio;g.beginPath();g.moveTo(cx,cy-s);g.lineTo(cx+s,cy);g.lineTo(cx,cy+s);g.lineTo(cx-s,cy);g.fill()}
  g.fillStyle='#f06ba8';for(const k of cut.doc.mouth.keys){g.fillRect(x(k.f)-1,row*2.2,2*devicePixelRatio,row*.6);g.fillText(k.shape,x(k.f)+3,row*2.75)}
+ // Sound tracks: waveform (loudness per frame), the picked one brighter; ▼ where it gets suddenly louder.
+ for(const s of cut.doc.sounds){const mine=s.id===cut.sound,mid=row*3.5;g.fillStyle=s.muted?'#3a4250':mine?'#4fd1ff':'#2f6f86';
+  s.levels.forEach((v,i)=>{const f=s.start+i;if(f<n){const hh=Math.max(1,v*row*.45);g.fillRect(x(f),mid-hh,Math.max(1,(w-16*devicePixelRatio)/Math.max(1,n-1)),hh*2)}});
+  if(mine){g.fillStyle='#d9e2f0';g.fillText('🔊 '+s.name,x(s.start)+3,row*3.12);g.fillStyle='#ffcf4a';for(const f of soundMarks(s.levels)){const cx=x(s.start+f);g.beginPath();g.moveTo(cx-4,row*3.02);g.lineTo(cx+4,row*3.02);g.lineTo(cx,row*3.2);g.fill()}}}
  g.fillStyle='#ff3d6e';g.fillRect(x(cut.frame)-1,0,2*devicePixelRatio,h);
 }
 $('cutCamView').onchange=()=>{cut.view=$('cutCamView').checked;draw()};
@@ -162,15 +189,23 @@ $('shotAdd').onclick=()=>{if(cut.frame===0){status('Le plan 1 commence à la pre
 $('shotDelete').onclick=()=>{const s=shotAt(cut.doc,cut.frame);if(removeShot(cut.doc,s.f))change('Plan supprimé : '+s.name)};
 $('shotName').onchange=()=>{const s=cut.doc.shots[shotAt(cut.doc,cut.frame).index],name=$('shotName').value.trim();if(name){s.name=name.slice(0,48);change()}else refresh()};
 const frameAt=e=>{const r=tl.getBoundingClientRect();return Math.round((e.clientX-r.left-8)/(r.width-16)*(cut.doc.frames-1))};
-tl.addEventListener('pointerdown',e=>{tl.setPointerCapture(e.pointerId);if(cut.playing){cut.playing=false;syncPlay()}go(frameAt(e))});
-tl.addEventListener('pointermove',e=>{if(tl.hasPointerCapture(e.pointerId))go(frameAt(e))});
+// The bottom band holds the sounds: dragging there moves the picked sound (the one under the pointer, if any).
+let slide=null;
+tl.addEventListener('pointerdown',e=>{tl.setPointerCapture(e.pointerId);if(cut.playing){cut.playing=false;syncPlay();player.stop()}
+ const r=tl.getBoundingClientRect(),f=frameAt(e);
+ if(e.clientY-r.top>r.height*.75&&cut.doc.sounds.length){const under=cut.doc.sounds.find(s=>f>=s.start&&f<s.start+s.levels.length)||soundById(cut.doc,cut.sound);
+  if(under){cut.sound=under.id;slide={sound:under.id,from:f,start:under.start,moved:false};renderSounds();drawTimeline();return}}
+ go(f)});
+tl.addEventListener('pointermove',e=>{if(!tl.hasPointerCapture(e.pointerId))return;
+ if(slide){const f=frameAt(e);moveSound(cut.doc,slide.sound,slide.start+f-slide.from);slide.moved=true;drawTimeline();return}go(frameAt(e))});
+tl.addEventListener('pointerup',()=>{if(slide?.moved){const s=soundById(cut.doc,slide.sound);change('Piste « '+s.name+' » à l’image '+(s.start+1))}slide=null});
 
 // ---- Playback ---------------------------------------------------------------------------------------------------------
 let last=0;
 function syncPlay(){$('cutPlay').textContent=cut.playing?'❚❚ Pause':'▶ Lire';$('cutPlay').setAttribute('aria-pressed',String(cut.playing))}
-$('cutPlay').onclick=()=>{cut.playing=!cut.playing;last=performance.now();syncPlay();if(cut.playing)requestAnimationFrame(tick);else refresh()};
-function tick(now){if(!cut.playing||!active()){cut.playing=false;syncPlay();return}const step=1000/cut.doc.fps;
- if(now-last>=step){const n=Math.floor((now-last)/step);last+=n*step;cut.frame=(cut.frame+n)%cut.doc.frames;draw();drawTimeline();renderMouths();$('cutFrameLabel').textContent='Lecture · image '+(cut.frame+1)+' / '+cut.doc.frames}
+$('cutPlay').onclick=()=>{cut.playing=!cut.playing;last=performance.now();syncPlay();if(cut.playing){player.play(cut.doc,cut.frame).catch(()=>{});requestAnimationFrame(tick)}else{player.stop();refresh()}};
+function tick(now){if(!cut.playing||!active()){cut.playing=false;player.stop();syncPlay();return}const step=1000/cut.doc.fps;
+ if(now-last>=step){const n=Math.floor((now-last)/step);last+=n*step;const next=(cut.frame+n)%cut.doc.frames;if(next<cut.frame)player.play(cut.doc,next).catch(()=>{});cut.frame=next;draw();drawTimeline();renderMouths();$('cutFrameLabel').textContent='Lecture · image '+(cut.frame+1)+' / '+cut.doc.frames}
  requestAnimationFrame(tick)}
 $('cutPrev').onclick=()=>go(cut.frame-1);$('cutNext').onclick=()=>go(cut.frame+1);
 $('cutFps').onchange=()=>{cut.doc.fps=Math.max(1,Math.min(60,Math.round(Number($('cutFps').value)||24)));change()};
@@ -181,8 +216,11 @@ const download=(blob,name)=>{const a=document.createElement('a');a.href=URL.crea
 $('cutNew').onclick=()=>{if(cut.history.past.length&&!confirm('Commencer une nouvelle animation de pantin ? Le travail en cours reste dans « Ouvrir » s’il a été enregistré.'))return;
  const [w,h]=$('cutFormat').value.split('x').map(Number);load(createCutout({width:w,height:h,fps:cut.doc.fps}));change('Nouvelle animation '+w+' × '+h)};
 $('cutSample').onclick=()=>{const torso=addSamplePuppet(cut.doc);cut.selected=torso.id;change('Pantin exemple ajouté : choisis un bras et tourne-le')};
-$('cutSave').onclick=()=>download(new Blob([JSON.stringify(cut.doc)],{type:'application/json'}),'pantin.animated-cutout.json');
-$('cutOpen').onchange=async()=>{const file=$('cutOpen').files[0];if(!file)return;try{load(readCutout(JSON.parse(await file.text())));status('Pantin ouvert : '+cut.doc.parts.length+' pièce(s)')}catch(e){status(e.message)}finally{$('cutOpen').value=''}};
+// The saved file carries the sounds' bytes (data: URLs), so it opens anywhere with its voice and music.
+$('cutSave').onclick=async()=>{const file=structuredClone(cut.doc);for(const s of file.sounds){const a=await getAudio(s.id).catch(()=>null);if(a)s.audio=toDataUrl(a.bytes,a.type)}
+ download(new Blob([JSON.stringify(file)],{type:'application/json'}),'pantin.animated-cutout.json')};
+$('cutOpen').onchange=async()=>{const file=$('cutOpen').files[0];if(!file)return;try{const raw=JSON.parse(await file.text());for(const s of Array.isArray(raw?.sounds)?raw.sounds:[]){const a=typeof s?.id==='string'&&fromDataUrl(s.audio);if(a){await putAudio(s.id.slice(0,64),a.bytes,a.type);player.forget(s.id.slice(0,64))}}
+ load(readCutout(raw));status('Pantin ouvert : '+cut.doc.parts.length+' pièce(s)')}catch(e){status(e.message)}finally{$('cutOpen').value=''}};
 $('cutPng').onclick=()=>{const c=document.createElement('canvas');renderCutout(c,cut.doc,{frame:cut.frame,view:true});c.toBlob(b=>download(b,'pantin-'+String(cut.frame+1).padStart(4,'0')+'.png'),'image/png')};
 function restore(doc,label){if(!doc)return;cut.doc=doc;if(!partById(doc,cut.selected))cut.selected=doc.parts[0]?.id||null;cut.frame=Math.min(cut.frame,doc.frames-1);refresh();status(label)}
 $('cutUndo').onclick=()=>restore(undo(cut.history),'Annulé');$('cutRedo').onclick=()=>restore(redo(cut.history),'Rétabli');
@@ -201,4 +239,4 @@ addEventListener('keydown',e=>{
 });
 /** Opens the cut-out workspace (the first time: the saved work, or the example puppet on a new sheet). */
 export function openCutout(){if(!cut.doc){const doc=saved();if(doc)load(doc);else{const fresh=createCutout();addSampleSet(fresh);addSamplePuppet(fresh);load(fresh)}}else{fit();refresh()}}
-cut.open=openCutout;cut.go=go;cut.refresh=refresh;cut.select=select;
+cut.player=player;cut.open=openCutout;cut.go=go;cut.refresh=refresh;cut.select=select;

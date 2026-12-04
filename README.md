@@ -9,7 +9,7 @@ C'est un outil de création : il fournit le dessin, la pose, la timeline, les ca
 
 La version actuelle (WA.01) en pose la première brique, l'animation 3D de personnages riggés : on pose les os sur une timeline, puis on exporte un GLB standard avec tous ses clips et la fiche qui permet au WarLike Store de l'afficher et de l'installer.
 
-## Ce que fait la version actuelle (WA.01 – WA.05)
+## Ce que fait la version actuelle (WA.01 – WA.06)
 
 Trois ateliers, choisis en haut de la page : **Animation 3D**, **Dessin 2D** et **Pantin 2D**.
 
@@ -54,6 +54,7 @@ Entre deux clés, les rotations sont interpolées (slerp) et les positions de fa
 | Décors | **Décor (image)** placé derrière, ou **Décor exemple** (ciel, collines, sol, buisson). Chaque pièce racine a un **multiplan** : 0 = fixe à l'écran (ciel), 0,5 = lointain, 1 = scène, plus de 1 = premier plan. |
 | Caméra | **🎥 Caméra** dans la liste (C) : X, Y, **Zoom**, rotation, avec clés. Glisser sur la scène la déplace (l'image suit la main, les plans bougent à des vitesses différentes) ; **Tourner** la fait pivoter. **Vue caméra** : voir par la caméra, ou voir toute la feuille avec le cadre de la caméra. |
 | Plans | **Nouveau plan ici** : la caméra coupe net, ses clés ne débordent jamais d'un plan à l'autre. Plans nommés et affichés sur la timeline. |
+| Son | **Ajouter un son** (voix, musique, bruitages : tout format lu par le navigateur) : la piste se place à l'image courante, sa **forme d'onde** s'affiche sous la timeline avec des **repères ▼** là où le son attaque (début d'une réplique, temps fort de la musique) pour y caler les clés. Glisser la forme d'onde déplace la piste. Volume, muet, **Lipsync depuis la piste**. « Depuis un son » ajoute la voix en piste et fait parler la bouche. Les sons jouent avec la lecture ; ils restent dans le navigateur et voyagent dans le fichier enregistré. |
 | Garder | Timeline (clés de la pièce, formes de la bouche), lecture, durée et cadence, **Enregistrer** (`.animated-cutout.json`), **Ouvrir**, **PNG** de l'image, annuler / rétablir, enregistrement automatique. |
 
 ## Compatibilité WarLike Engine et WarLike Store
@@ -102,7 +103,7 @@ Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigat
 | **WA.03** ✓ | **Dessin 2D image par image** : pinceaux vectoriels, calques, pelure d'oignon, images clés et intervalles | Cartoon, anime |
 | **WA.04** ✓ | **Animation 2D par découpe** (cut-out) : pièces, pivots, os 2D, interpolation, synchro labiale par jeu de bouches | Cartoon, séries |
 | **WA.05** ✓ | **Scène et caméra** : plans, caméra 2D (pan, zoom, rotation), parallaxe multiplan, décors ; caméra 3D du film (focale, clés, mouvements classiques) | Films |
-| WA.06 | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
+| **WA.06** ✓ | **Son** : pistes audio, forme d'onde, calage des clés sur les dialogues et la musique | Films, anime |
 | WA.07 | **Rendu** : export PNG / séquence d'images, WebM (vidéo), GIF, avec réglages de cadence et de résolution | Films |
 | WA.08 | **VFX** : particules, éclairs, feu, fumée, lueurs, flou de mouvement, compositing de calques et fonds incrustés | Films, VFX |
 | WA.09 | **Retarget 3D** : appliquer un clip à un autre humanoïde (mêmes rôles d'os que l'Engine) | Jeux, 3D |

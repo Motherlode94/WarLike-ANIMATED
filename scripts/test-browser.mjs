@@ -189,6 +189,23 @@ try{
  await page.reload();await page.waitForSelector('body[data-ready="true"]');await page.click('#modeCut');
  const cutBack=await page.waitForFunction(()=>{const d=globalThis.warlikeCutout?.doc;return d?{parts:d.parts.length,mouth:d.mouth.keys.length,arm:d.tracks[d.parts.find(p=>p.name==='Bras droit').id]?.rot?.length}:null}).then(h=>h.jsonValue());
  assert.deepEqual(cutBack,{parts:18,mouth:3,arm:2},'the puppet work is back after a reload');
+ // WA.06 — the voice became a sound track: drag its waveform 10 frames later, it plays (bytes kept in the browser),
+ // the saved file carries the audio and opens again with it.
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.sounds.map(s=>s.name+'@'+s.start).join()),'voix.wav@0','the voice is a sound track');
+ const band=await page.locator('#cutTimeline').boundingBox(),fx=f=>band.x+8+(band.width-16)*f/47;
+ await dragCut({x:fx(14),y:band.y+band.height*.88},{x:fx(24),y:band.y+band.height*.88});
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.doc.sounds[0].start),10,'the waveform was dragged 10 frames later');
+ await page.click('#cutPlay');await page.waitForTimeout(300);await page.click('#cutPlay');
+ assert.equal(await page.evaluate(()=>globalThis.warlikeCutout.player.has(globalThis.warlikeCutout.doc.sounds[0].id)),true,'the track played from the bytes kept in the browser');
+ const [dl]=await Promise.all([page.waitForEvent('download'),page.click('#cutSave')]);const savedCut=JSON.parse(await readFile(await dl.path(),'utf8'));
+ assert.ok(savedCut.sounds[0].audio.startsWith('data:audio/wav;base64,'),'the saved file carries the audio');
+ // A new id: the browser has no bytes for it, so a decoded sound can only come from the file.
+ savedCut.sounds[0].id='sound-from-file';
+ await page.setInputFiles('#cutOpen',{name:'pantin.animated-cutout.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(savedCut))});
+ await page.waitForFunction(()=>/ouvert/.test(document.getElementById('cutStatus').textContent));
+ const reopened=await page.evaluate(async()=>{const c=globalThis.warlikeCutout,s=c.doc.sounds[0];return {start:s.start,decoded:!!(await c.player.buffer(s.id))}});
+ assert.deepEqual(reopened,{start:10,decoded:true},'the file opens with its sound');
+ report.checks.push('Son: the voice is a sound track, waveform dragged to frame 11, played, saved file carries the audio and reopens with it (under a new id, so the bytes come from the file)');
  report.checks.push(`Pantin 2D: arm picked on the scene and turned (keys ${JSON.stringify(turn.keys)}, ${turn.mid}° at frame 7), torso moved and the arm follows, lipsync text « papa » (${mouthKeys}, teeth ${open}), lipsync from a WAV (${sound}), Ctrl+Z / Ctrl+Y, work back after reload`);
  // 9. WA.05 — camera: zoom from the Inspector, pan by dragging through the camera (multiplane parallax), a new shot
  // cuts the camera, the camera frame shows on the sheet.
