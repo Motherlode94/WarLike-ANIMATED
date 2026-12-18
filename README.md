@@ -108,6 +108,10 @@ Prévisualiser : `python -m http.server 8080 --directory dist`.
 - [three.js](https://threejs.org) (MIT) : rendu, chargement et export glTF. Il est copié dans `dist/vendor/three/` avec sa licence.
 - Exemple : *Alien* du pack *Ultimate Monsters* de Quaternius, CC0, voir `public/samples/ATTRIBUTION.txt`.
 
+## Règles du dépôt
+
+Les règles à suivre pour modifier ce dépôt sont dans `AGENTS.md`.
+
 ## Feuille de route
 
 Un chantier à la fois, poussé sur `main` quand ses tests (unitaires et navigateur) sont verts.
